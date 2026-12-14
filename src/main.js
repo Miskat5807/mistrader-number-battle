@@ -6,6 +6,8 @@ let roomCode = "";
 let room = null;
 let polling = null;
 let busy = false;
+let pollingBusy = false;
+let lastRenderedRoom = "";
 
 function saveSession() {
   localStorage.setItem("mnb_player", JSON.stringify({
@@ -30,7 +32,9 @@ async function api(path, method = "GET", body = null) {
     headers: { "Content-Type": "application/json" }
   };
 
-  if (body) options.body = JSON.stringify(body);
+  if (body !== null) {
+    options.body = JSON.stringify(body);
+  }
 
   const response = await fetch(API_URL + path, options);
   const data = await response.json();
@@ -52,62 +56,74 @@ function stopPolling() {
   polling = null;
 }
 
+function isTyping() {
+  const active = document.activeElement;
+
+  return !!(
+    active &&
+    active.matches("input, textarea, select") &&
+    active.closest("#lockForm, #guessForm")
+  );
+}
+
 function homeScreen() {
   stopPolling();
+
   room = null;
   roomCode = "";
   playerId = "";
+  lastRenderedRoom = "";
 
   localStorage.removeItem("mnb_player");
 
   app.innerHTML = `
-  <div class="shell">
-    <div class="logo">MISTRADER</div>
-    <h1>NUMBER <span>BATTLE</span></h1>
-    <p class="sub">CHALLENGE YOUR FRIEND. FIND THE SECRET NUMBER.</p>
+    <div class="shell">
+      <div class="logo">MISTRADER</div>
+      <h1>NUMBER <span>BATTLE</span></h1>
+      <p class="sub">CHALLENGE YOUR FRIEND. FIND THE SECRET NUMBER.</p>
 
-    <section class="panel">
-      <h2>CREATE ROOM</h2>
+      <section class="panel">
+        <h2>CREATE ROOM</h2>
 
-      <form id="createForm">
-        <input name="name" maxlength="20"
-          placeholder="Your player name" required>
+        <form id="createForm">
+          <input name="name" maxlength="20"
+            placeholder="Your player name" required>
 
-        <p class="field-label">Choose number of rounds</p>
+          <p class="field-label">Choose number of rounds</p>
 
-        <div class="round-options">
-          <label>
-            <input type="radio" name="rounds" value="5" checked>
-            5 Rounds
-          </label>
+          <div class="round-options">
+            <label>
+              <input type="radio" name="rounds" value="5" checked>
+              5 Rounds
+            </label>
 
-          <label>
-            <input type="radio" name="rounds" value="10">
-            10 Rounds
-          </label>
-        </div>
+            <label>
+              <input type="radio" name="rounds" value="10">
+              10 Rounds
+            </label>
+          </div>
 
-        <button class="primary" type="submit">CREATE ROOM</button>
-      </form>
-    </section>
+          <button class="primary" type="submit">CREATE ROOM</button>
+        </form>
+      </section>
 
-    <section class="panel">
-      <h2>JOIN ROOM</h2>
+      <section class="panel">
+        <h2>JOIN ROOM</h2>
 
-      <form id="joinForm">
-        <input name="name" maxlength="20"
-          placeholder="Your player name" required>
+        <form id="joinForm">
+          <input name="name" maxlength="20"
+            placeholder="Your player name" required>
 
-        <input name="code" maxlength="6"
-          placeholder="ENTER ROOM CODE" required>
+          <input name="code" maxlength="6"
+            placeholder="ENTER ROOM CODE" required>
 
-        <button class="secondary" type="submit">JOIN BATTLE</button>
-      </form>
-    </section>
+          <button class="secondary" type="submit">JOIN BATTLE</button>
+        </form>
+      </section>
 
-    <p id="message" class="message"></p>
-    <p class="foot">MISTRADER NUMBER BATTLE · 1 VS 1</p>
-  </div>`;
+      <p id="message" class="message"></p>
+      <p class="foot">MISTRADER NUMBER BATTLE · 1 VS 1</p>
+    </div>`;
 }
 
 function playerCard(player, index) {
@@ -128,6 +144,12 @@ function gameScreen() {
   if (!room) return;
 
   const me = room.players.findIndex(p => p.id === playerId);
+
+  if (me < 0) {
+    showMessage("This player is not part of this room.");
+    return;
+  }
+
   const creator = me === 0;
   const game = room.game;
   const round = room.currentRound;
@@ -168,6 +190,7 @@ function gameScreen() {
       <h2>🏆 BATTLE FINISHED</h2>
       <h1>${winner ? escapeHTML(winner.name) + " WINS!" : "IT'S A DRAW!"}</h1>
       <p>Final Score: ${a.score} - ${b.score}</p>
+
       <button class="secondary" data-action="home">
         BACK TO HOME
       </button>`;
@@ -178,15 +201,20 @@ function gameScreen() {
     if (!game) {
       content = `
         <h2>ROUND ${round} OF ${room.rounds}</h2>
-        <p>${escapeHTML(room.players[setterIndex].name)}
-        must lock a secret number.</p>
+
+        <p>
+          ${escapeHTML(room.players[setterIndex].name)}
+          must lock a secret number.
+        </p>
 
         ${isSetter
           ? `
             <form id="lockForm">
               <input name="number" type="number"
-                inputmode="numeric" min="1" max="100"
-                placeholder="Secret number 1-100" required>
+                inputmode="numeric"
+                min="1" max="100"
+                placeholder="Secret number 1-100"
+                required>
 
               <button class="primary" type="submit">
                 LOCK NUMBER
@@ -214,8 +242,10 @@ function gameScreen() {
           ? `
             <form id="guessForm">
               <input name="number" type="number"
-                inputmode="numeric" min="1" max="100"
-                placeholder="Guess 1 to 100" required>
+                inputmode="numeric"
+                min="1" max="100"
+                placeholder="Guess 1 to 100"
+                required>
 
               <button class="primary" type="submit">
                 SUBMIT GUESS
@@ -230,15 +260,20 @@ function gameScreen() {
     else {
       content = `
         <h2>ROUND ${round} COMPLETED</h2>
-        <div class="hint">${escapeHTML(game.lastHint || game.result)}</div>
+
+        <div class="hint">
+          ${escapeHTML(game.lastHint || game.result)}
+        </div>
 
         <h1>SECRET NUMBER: ${game.secretNumber ?? "Hidden"}</h1>
 
-        <p>${escapeHTML(
-          game.result === "correct"
-            ? "Correct guess!"
-            : "All attempts used!"
-        )}</p>
+        <p>
+          ${escapeHTML(
+            game.result === "correct"
+              ? "Correct guess!"
+              : "All attempts used!"
+          )}
+        </p>
 
         ${creator
           ? `
@@ -252,50 +287,56 @@ function gameScreen() {
   }
 
   app.innerHTML = `
-  <div class="shell">
-    <div class="logo">MISTRADER</div>
-    <h1>NUMBER <span>BATTLE</span></h1>
+    <div class="shell">
+      <div class="logo">MISTRADER</div>
+      <h1>NUMBER <span>BATTLE</span></h1>
 
-    <div class="room-code">
-      ROOM CODE: <b>${room.code}</b>
-      <button class="copy" data-action="copy">COPY</button>
-    </div>
+      <div class="room-code">
+        ROOM CODE: <b>${room.code}</b>
+        <button class="copy" data-action="copy">COPY</button>
+      </div>
 
-    <div class="scoreboard">
-      ${room.players.map(playerCard).join("")}
-    </div>
+      <div class="scoreboard">
+        ${room.players.map(playerCard).join("")}
+      </div>
 
-    <section class="panel game-panel">
-      ${content}
-    </section>
+      <section class="panel game-panel">
+        ${content}
+      </section>
 
-    <p id="message" class="message"></p>
+      <p id="message" class="message"></p>
+      <p class="live-status">● LIVE GAME UPDATES ON</p>
 
-    <button class="text-button" data-action="refresh">
-      REFRESH GAME
-    </button>
+      <p class="foot">
+        ROUND ${room.currentRound} · ${room.rounds} TOTAL ROUNDS
+      </p>
+    </div>`;
 
-    <p class="foot">
-      ROUND ${room.currentRound} · ${room.rounds} TOTAL ROUNDS
-    </p>
-  </div>`;
+  lastRenderedRoom = JSON.stringify(room);
 }
 
-async function refreshRoom() {
-  if (!roomCode) return;
+// AUTOMATIC ROOM UPDATE
+async function refreshRoom(force = false) {
+  if (!roomCode || pollingBusy) return;
+
+  pollingBusy = true;
 
   try {
     const data = await api("/api/rooms/" + roomCode);
-    room = data.room;
+    const newRoom = data.room;
+    const newSignature = JSON.stringify(newRoom);
 
-    // IMPORTANT: Do not redraw while the user is typing.
-    const active = document.activeElement;
+    room = newRoom;
 
-    const typing = active &&
-      (active.closest("#lockForm") ||
-       active.closest("#guessForm"));
+    // Nothing changed: do not redraw the screen.
+    if (!force && newSignature === lastRenderedRoom) {
+      return;
+    }
 
-    if (typing) return;
+    // Never disturb the keyboard or typed number.
+    if (isTyping()) {
+      return;
+    }
 
     gameScreen();
 
@@ -305,12 +346,18 @@ async function refreshRoom() {
 
   } catch (error) {
     showMessage(error.message);
+  } finally {
+    pollingBusy = false;
   }
 }
 
 function startPolling() {
   stopPolling();
-  polling = setInterval(refreshRoom, 2500);
+
+  // Check room status every second.
+  polling = setInterval(() => {
+    refreshRoom();
+  }, 1000);
 }
 
 async function createRoom(form) {
@@ -350,7 +397,7 @@ async function joinRoom(form) {
   startPolling();
 }
 
-// FORM SUBMISSIONS
+// FORM EVENTS
 app.addEventListener("submit", async event => {
   event.preventDefault();
 
@@ -371,13 +418,14 @@ app.addEventListener("submit", async event => {
     else if (form.id === "lockForm") {
       const number = Number(form.elements.number.value);
 
-      await api(
+      const result = await api(
         `/api/rooms/${roomCode}/lock`,
         "POST",
         { playerId, number }
       );
 
-      await refreshRoom();
+      room = result.room;
+      gameScreen();
     }
 
     else if (form.id === "guessForm") {
@@ -395,14 +443,12 @@ app.addEventListener("submit", async event => {
 
   } catch (error) {
     showMessage(error.message);
-  }
-
-  finally {
+  } finally {
     busy = false;
   }
 });
 
-// BUTTON ACTIONS
+// BUTTON EVENTS
 app.addEventListener("click", async event => {
   const button = event.target.closest("[data-action]");
 
@@ -413,27 +459,25 @@ app.addEventListener("click", async event => {
 
   try {
     if (action === "start") {
-      await api(
+      const result = await api(
         `/api/rooms/${roomCode}/start`,
         "POST",
         { playerId }
       );
 
-      await refreshRoom();
+      room = result.room;
+      gameScreen();
     }
 
     else if (action === "next") {
-      await api(
+      const result = await api(
         `/api/rooms/${roomCode}/next-round`,
         "POST",
         { playerId }
       );
 
-      await refreshRoom();
-    }
-
-    else if (action === "refresh") {
-      await refreshRoom();
+      room = result.room;
+      gameScreen();
     }
 
     else if (action === "copy") {
@@ -447,9 +491,7 @@ app.addEventListener("click", async event => {
 
   } catch (error) {
     showMessage(error.message);
-  }
-
-  finally {
+  } finally {
     busy = false;
   }
 });
@@ -481,14 +523,8 @@ body{
   font-weight:bold;
 }
 
-h1{
-  font-size:32px;
-  margin:12px 0;
-}
-
-h1 span{
-  color:#66e5c0;
-}
+h1{font-size:32px;margin:12px 0}
+h1 span{color:#66e5c0}
 
 .sub,.foot{
   color:#8995b5;
@@ -506,10 +542,7 @@ h1 span{
   text-align:left;
 }
 
-.panel h2{
-  text-align:center;
-  font-size:18px;
-}
+.panel h2{text-align:center;font-size:18px}
 
 input:not([type=radio]){
   width:100%;
@@ -522,10 +555,7 @@ input:not([type=radio]){
   font-size:16px;
 }
 
-.field-label{
-  color:#aebbd5;
-  font-size:13px;
-}
+.field-label{color:#aebbd5;font-size:13px}
 
 .round-options{
   display:flex;
@@ -550,15 +580,8 @@ button{
   margin-top:12px;
 }
 
-.primary{
-  background:#62e4bd;
-  color:#071b1b;
-}
-
-.secondary{
-  background:#5678ed;
-  color:white;
-}
+.primary{background:#62e4bd;color:#071b1b}
+.secondary{background:#5678ed;color:white}
 
 .message{
   color:#ffca75;
@@ -634,32 +657,35 @@ button{
   margin:15px;
 }
 
-.text-button{
-  background:transparent;
-  color:#9eadd0;
+.live-status{
+  color:#68e7c0;
+  font-size:12px;
+  letter-spacing:1px;
 }
 
-.foot{
-  margin-top:28px;
-}
+.foot{margin-top:28px}
 `;
 
 document.head.appendChild(style);
 
-// START
+// OPEN HOME
 homeScreen();
 
-// RESTORE EXISTING ROOM
-const saved = JSON.parse(
-  localStorage.getItem("mnb_player") || "{}"
-);
+// RESTORE PREVIOUS ROOM
+try {
+  const saved = JSON.parse(
+    localStorage.getItem("mnb_player") || "{}"
+  );
 
-if (saved.roomCode && saved.playerId) {
-  playerId = saved.playerId;
-  roomCode = saved.roomCode;
+  if (saved.roomCode && saved.playerId) {
+    playerId = saved.playerId;
+    roomCode = saved.roomCode;
 
-  refreshRoom().then(() => {
-    if (room) startPolling();
-    else homeScreen();
-  });
+    refreshRoom(true).then(() => {
+      if (room) startPolling();
+      else homeScreen();
+    });
+  }
+} catch {
+  homeScreen();
 }
