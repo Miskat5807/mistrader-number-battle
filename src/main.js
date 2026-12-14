@@ -1,6 +1,4 @@
-
 const API_URL = "https://misty-mud-8849.miskat5807.workers.dev";
-
 
 const app = document.getElementById("app");
 
@@ -11,15 +9,12 @@ app.innerHTML = `
     <p class="sub">Challenge your friend. Win the battle.</p>
 
     <input id="playerName" placeholder="Enter your name" maxlength="20">
-
     <button id="createRoom">CREATE ROOM</button>
 
     <div class="divider">OR JOIN A ROOM</div>
 
     <input id="roomCode" placeholder="Enter room code" maxlength="6">
-
     <button id="joinRoom">JOIN ROOM</button>
-
     <button id="randomMatch" class="secondary">RANDOM MATCH</button>
 
     <div id="result"></div>
@@ -29,7 +24,9 @@ app.innerHTML = `
 const style = document.createElement("style");
 
 style.textContent = `
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+  }
 
   body {
     margin: 0;
