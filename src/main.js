@@ -171,22 +171,41 @@ async function runBusy(fn) {
 }
 
 function beginGameUpdates() {
-  lastRoomJSON = "";
+  lastRoomJSON = JSON.stringify(room);
   render();
   clearInterval(pollingInterval);
   pollingInterval = setInterval(refreshRoom, 1200);
 }
 
+// KEYBOARD FIX: focused input ke dauran render nahi hoga.
 async function refreshRoom() {
   if (!roomCode || busy) return;
 
+  const active = document.activeElement;
+
+  const isTyping =
+    active &&
+    app.contains(active) &&
+    (
+      active.tagName === "INPUT" ||
+      active.tagName === "TEXTAREA" ||
+      active.tagName === "SELECT"
+    );
+
+  if (isTyping) return;
+
   try {
-    const result = await api("/api/rooms/" + encodeURIComponent(roomCode));
+    const result = await api(
+      "/api/rooms/" + encodeURIComponent(roomCode)
+    );
+
     if (!result.room) return;
 
     const json = JSON.stringify(result.room);
+
     if (json !== lastRoomJSON) {
       room = result.room;
+      lastRoomJSON = json;
       render();
     }
   } catch (e) {
@@ -201,8 +220,12 @@ async function action(path, data = {}) {
       "POST",
       {playerId, ...data}
     );
-    if (result.room) room = result.room;
-    lastRoomJSON = "";
+
+    if (result.room) {
+      room = result.room;
+      lastRoomJSON = JSON.stringify(room);
+    }
+
     render();
   });
 }
@@ -217,7 +240,7 @@ function lobbyScreen() {
       <div class="big">${esc(room.code)}</div>
       <button class="secondary" id="copy">COPY ROOM CODE</button>
       <h2>Players (${players.length}/2)</h2>
-      ${players.map((p,i)=>`
+      ${players.map(p=>`
         <p>👤 <b>${esc(p.name)}</b> ${p.id === playerId ? "(You)" : ""}</p>
       `).join("")}
       <p>Rounds: <b>${room.rounds}</b></p>
@@ -278,7 +301,6 @@ function gameScreen() {
   const players = room.players || [];
   const setter = player(g.setterId);
   const guesser = player(g.guesserId);
-  const me = myPlayer();
 
   const completed = g.completed === true;
   const locked = g.secretLocked === true;
@@ -366,6 +388,7 @@ function gameScreen() {
   document.querySelector("#leave").onclick = leaveRoom;
 
   clearInterval(timerInterval);
+
   if (locked && !completed && g.guesserId === playerId) {
     timerInterval = setInterval(() => {
       const el = document.querySelector("#timer");
@@ -377,6 +400,7 @@ function gameScreen() {
 function summaryScreen() {
   const players = room.players || [];
   const history = room.history || [];
+
   const tied = players.length === 2 &&
     Number(players[0].score) === Number(players[1].score);
 
