@@ -614,3 +614,75 @@ function summaryScreen() {
           <hr>
           <h2>Round ${round.roundNumber || index+1}</h2>
           <p>Setter: <b>${esc(setter?.name || "Player")}</b
+          
+          <p>Guesser: <b>${esc(guesser?.name || "Player")}</b></p>
+          <p>Secret number: <b>${round.secretNumber ?? "Unknown"}</b></p>
+          <p>Attempts: <b>${(round.attempts || []).length}</b></p>
+          ${attemptList(round.attempts || [])}
+        `;
+      }).join("") : "<p>No round history available.</p>"}
+    </div>
+    <button id="home">BACK TO HOME</button>
+  `;
+
+  document.querySelector("#home").onclick = leaveRoom;
+}
+
+function render() {
+  if (!room) {
+    homeScreen();
+    return;
+  }
+
+  if (room.status === "finished" || room.finalResult) {
+    stopUpdates();
+    summaryScreen();
+  } else if (room.status === "waiting") {
+    lobbyScreen();
+  } else {
+    gameScreen();
+  }
+}
+
+async function restoreSession() {
+  if (!playerId || !roomCode) {
+    homeScreen();
+    return;
+  }
+
+  try {
+    const result = await api(
+      "/api/rooms/" + encodeURIComponent(roomCode) +
+      "?playerId=" + encodeURIComponent(playerId)
+    );
+
+    if (!result.room) throw new Error("Room not found.");
+    room = result.room;
+
+    if (room.status === "finished" || room.finalResult) {
+      stopUpdates();
+      app.innerHTML = `
+        <h1>TIMEOUT!</h1>
+        <div class="card">
+          <h2 style="text-align:center">NEW GAME START</h2>
+          <p>This match has ended.</p>
+        </div>
+        <button id="home">BACK TO HOME</button>
+      `;
+      document.querySelector("#home").onclick = leaveRoom;
+      return;
+    }
+
+    beginUpdates();
+  } catch (error) {
+    console.log(error);
+    playerId = "";
+    roomCode = "";
+    localStorage.removeItem("mnb_playerId");
+    localStorage.removeItem("mnb_roomCode");
+    homeScreen();
+  }
+}
+
+restoreSession();
+
