@@ -553,3 +553,225 @@ async function sendChat() {
 
   try {
     const result = await api(`/api/rooms/${roomCode}/chat`, "POST", 
+                             
+ { message });
+    currentRoom = result.room;
+    render();
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+async function saveFinishedHistory() {
+  if (!currentRoom || currentRoom.status !== "finished" || !currentUser) return;
+
+  const key = `${currentUser.uid}_${roomCode}`;
+  if (savedHistoryFor === key) return;
+
+  try {
+    const totals = currentRoom.finalResult?.totals || [];
+    const winnerId = currentRoom.finalResult?.winnerId || null;
+
+    const record = {
+      uid: currentUser.uid,
+      roomCode,
+      createdAt: new Date().toISOString(),
+      winnerId,
+      isWinner: winnerId === playerId,
+      isDraw: !winnerId,
+      endReason: currentRoom.finalResult?.endReason || "COMPLETED",
+      players: currentRoom.players.map(p => ({
+        id: p.id,
+        name: p.name
+      })),
+      totals: totals.map(t => ({
+        playerId: t.playerId,
+        name: t.name,
+        attempts: t.attempts
+      })),
+      history: (currentRoom.history || []).map(r => ({
+        round: r.round,
+        setterId: r.setterId,
+        guesserId: r.guesserId,
+        secretNumber: r.secretNumber,
+        attempts: r.attempts || [],
+        result: r.result || ""
+      }))
+    };
+
+    await setDoc(
+      doc(db, "users", currentUser.uid, "matches", roomCode),
+      record,
+      { merge: true }
+    );
+
+    savedHistoryFor = key;
+  } catch (e) {
+    console.error("History save failed:", e);
+  }
+}
+
+function summaryScreen() {
+  screen = "summary";
+  const result = currentRoom.finalResult || {};
+  const winner = playerById(result.winnerId);
+  const totals = result.totals || [];
+
+  shell(`
+    <section class="panel">
+      <div class="title" style="text-align:center">MATCH FINISHED</div>
+      <div class="hint">${winner ? `🏆 ${escapeHTML(winner.name)} WINS!` : "🤝 MATCH DRAW"}</div>
+      <div class="score">
+        ${totals.map(t => `
+          <div>
+            <div class="muted">${escapeHTML(t.name)}</div>
+            <div class="big">${t.attempts}</div>
+            <div class="muted">Total guesses</div>
+          </div>
+        `).join("")}
+      </div>
+      <p class="muted" style="text-align:center;margin-top:16px">Room: ${escapeHTML(roomCode)}</p>
+      <button class="btn" id="home">BACK TO HOME</button>
+      <button class="btn secondary" id="history">VIEW MATCH HISTORY</button>
+    </section>
+    ${chatMarkup()}
+  `);
+
+  document.getElementById("home").onclick = leaveRoom;
+  document.getElementById("history").onclick = historyScreen;
+  saveFinishedHistory();
+}
+
+async function historyScreen() {
+  screen = "history";
+  shell(`
+    <section class="panel">
+      <div class="title">Match History</div>
+      <p class="muted">Loading your matches...</p>
+      <button class="btn secondary" id="back">BACK</button>
+    </section>
+  `);
+  document.getElementById("back").onclick = homeScreen;
+
+  try {
+    const matchesRef = collection(db, "users", currentUser.uid, "matches");
+    const q = query(matchesRef, orderBy("createdAt", "desc"), limit(50));
+    const snapshot = await getDocs(q);
+    const items = snapshot.docs.map(d => d.data());
+
+    shell(`
+      <section class="panel">
+        <div class="title">Match History</div>
+        ${items.length ? items.map(m => `
+          <div class="history-item">
+            <b>Room ${escapeHTML(m.roomCode)}</b>
+            <p class="muted">${escapeHTML(m.createdAt || "")}</p>
+            <p>${m.isWinner ? "🏆 You won" : m.isDraw ? "Draw" : "Match completed"}</p>
+            <p class="muted">${(m.totals || []).map(t => `${escapeHTML(t.name)}: ${t.attempts}`).join(" · ")}</p>
+          </div>
+        `).join("") : `<p class="muted">No completed matches saved yet.</p>`}
+        <button class="btn secondary" id="back">BACK</button>
+      </section>
+    `);
+
+    document.getElementById("back").onclick = homeScreen;
+  } catch (e) {
+    showError("Could not load match history: " + e.message);
+  }
+}
+
+async function profileScreen() {
+  screen = "profile";
+  let totalMatches = 0;
+  let wins = 0;
+
+  try {
+    const snapshot = await getDocs(collection(db, "users", currentUser.uid, "matches"));
+    totalMatches = snapshot.size;
+    snapshot.forEach(d => {
+      if (d.data().isWinner) wins++;
+    });
+  } catch (e) {
+    console.error(e);
+  }
+
+  shell(`
+    <section class="panel">
+      <div class="title">My Profile</div>
+      <p><b>${escapeHTML(playerName)}</b></p>
+      <p class="muted">${escapeHTML(currentUser.email || "")}</p>
+      <div class="score">
+        <div><div class="big">${totalMatches}</div><div class="muted">Matches</div></div>
+        <div><div class="big">${wins}</div><div class="muted">Wins</div></div>
+      </div>
+      <button class="btn secondary" id="back">BACK</button>
+    </section>
+  `);
+
+  document.getElementById("back").onclick = homeScreen;
+}
+
+async function leaveRoom() {
+  stopTimers();
+  currentRoom = null;
+  roomCode = null;
+  playerId = null;
+  localStorage.removeItem("mnb_room");
+  localStorage.removeItem("mnb_player");
+  homeScreen();
+}
+
+async function restoreSession() {
+  const savedCode = localStorage.getItem("mnb_room");
+  const savedPlayer = localStorage.getItem("mnb_player");
+
+  if (!savedCode || !savedPlayer || !currentUser) {
+    homeScreen();
+    return;
+  }
+
+  try {
+    const result = await api(`/api/rooms/${savedCode}`);
+    currentRoom = result.room;
+    roomCode = savedCode;
+    playerId = savedPlayer;
+    startTimers();
+    render();
+  } catch (e) {
+    localStorage.removeItem("mnb_room");
+    localStorage.removeItem("mnb_player");
+    homeScreen();
+  }
+}
+
+function render() {
+  if (!currentRoom) return;
+
+  if (currentRoom.status === "finished") {
+    summaryScreen();
+  } else if (currentRoom.status === "waiting") {
+    lobbyScreen();
+  } else if (currentRoom.status === "playing") {
+    gameScreen();
+  }
+}
+
+addStyles();
+shell(`<section class="panel"><div class="title">Loading...</div></section>`);
+
+onAuthStateChanged(auth, async user => {
+  stopTimers();
+  currentUser = user;
+
+  if (!user) {
+    currentRoom = null;
+    roomCode = null;
+    playerId = null;
+    authScreen();
+    return;
+  }
+
+  playerName = await getDisplayName();
+  await restoreSession();
+});
+
