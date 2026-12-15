@@ -471,31 +471,49 @@ function dashboardScreen() {
     </section>
 
     <section class="panel">
+      <h2>Your Player Name</h2>
+      <input id="playerNameInput" class="field"
+        maxlength="20"
+        value="${escapeHTML(displayName)}"
+        placeholder="Enter your game name">
+      <button class="btn" id="saveNameBtn">SAVE PLAYER NAME</button>
+    </section>
+
+    <section class="panel">
       <h2>Create a Room</h2>
       <p class="muted">Create a private room and invite your friend.</p>
-      <button class="btn" id="createRoomBtn">
-        CREATE ROOM
-      </button>
+      <button class="btn" id="createRoomBtn">CREATE ROOM</button>
     </section>
 
     <section class="panel">
       <h2>Join a Room</h2>
       <input id="joinCode" class="field"
-        placeholder="Enter room code"
-        maxlength="12">
-      <button class="btn secondary" id="joinRoomBtn">
-        JOIN ROOM
-      </button>
+        placeholder="Enter room code" maxlength="12">
+      <button class="btn secondary" id="joinRoomBtn">JOIN ROOM</button>
     </section>
 
     <section class="panel">
       <h2>Your Account</h2>
       <p class="muted">${escapeHTML(currentUser.email || "")}</p>
-      <button class="btn secondary" id="historyBtn">
-        MATCH HISTORY
-      </button>
+      <button class="btn secondary" id="historyBtn">MATCH HISTORY</button>
     </section>
   `);
+
+  $("saveNameBtn").onclick = () => runBusy(async () => {
+    const newName = $("playerNameInput").value.trim();
+
+    if (!newName) throw new Error("Player name required.");
+    if (newName.length > 20) throw new Error("Maximum 20 characters.");
+
+    await setDoc(doc(db, "users", currentUser.uid), {
+      uid: currentUser.uid,
+      displayName: newName
+    }, { merge: true });
+
+    displayName = newName;
+    successMessage = "Player name saved!";
+    errorMessage = "";
+  });
 
   $("logoutBtn").onclick = () => runBusy(async () => {
     stopTimers();
@@ -503,7 +521,10 @@ function dashboardScreen() {
   });
 
   $("createRoomBtn").onclick = () => runBusy(async () => {
-    const result = await api("/api/rooms", "POST", {});
+    const result = await api("/api/rooms", "POST", {
+      name: displayName
+    });
+
     currentRoom = result.room;
     roomCode = currentRoom.code;
     playerId = result.playerId || "";
@@ -513,13 +534,12 @@ function dashboardScreen() {
 
   $("joinRoomBtn").onclick = () => runBusy(async () => {
     const code = $("joinCode").value.trim().toUpperCase();
-
     if (!code) throw new Error("Enter room code.");
 
     const result = await api(
       `/api/rooms/${encodeURIComponent(code)}/join`,
       "POST",
-      {}
+      { name: displayName }
     );
 
     currentRoom = result.room;
@@ -534,6 +554,8 @@ function dashboardScreen() {
     render();
   };
 }
+
+
 
 async function refreshRoom() {
   if (!roomCode || !currentUser) return;
