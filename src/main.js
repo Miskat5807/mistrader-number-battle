@@ -1,336 +1,555 @@
 
-const API_URL = "https://purple-surf-1f9amiskatloge.miskat5807.workers.dev";
-const app = document.querySelector("#app");
-const TURN_SECONDS = 30;
-let playerId = localStorage.getItem("mnb_playerId") || "";
-let playerName = localStorage.getItem("mnb_playerName") || "";
-let roomCode = localStorage.getItem("mnb_roomCode") || "";
-let room = null, pollTimer = null, heartbeatTimer = null, countdownTimer = null;
-let busy = false, soundEnabled = localStorage.getItem("mnb_sound") === "on";
-let audioContext = null, lastSoundSecond = -1, lastDeadline = 0;
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import {
+  getAuth,
+  setPersistence,
+  browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  getDoc,
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  limit
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-const style = document.createElement("style");
-style.textContent = `
-*{box-sizing:border-box}body{margin:0;background:#080d19;color:#f5f7ff;font-family:Arial,sans-serif}#app{max-width:540px;margin:auto;padding:16px 16px 90px;min-height:100vh}
-h1{text-align:center;color:#65e6c2;font-size:24px}h2{font-size:20px}p{color:#c0cce0;line-height:1.5}.card{background:#121b2d;border:1px solid #263550;border-radius:17px;padding:17px;margin:14px 0}
-input,select{width:100%;padding:14px;border-radius:10px;border:1px solid #34445f;background:#0b1424;color:white;margin:8px 0}button{width:100%;padding:14px;border:0;border-radius:10px;background:#55dfbd;color:#07131b;font-weight:bold;margin:7px 0}button.secondary{background:#263752;color:white}button:disabled{opacity:.5}
-.big{font-size:35px;text-align:center;font-weight:bold;color:#65e6c2}.muted{font-size:13px;color:#91a1ba}.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}.players{display:flex;gap:10px}.players>div{flex:1;min-width:0;background:#0b1424;padding:12px;border-radius:12px;text-align:center;overflow-wrap:anywhere}
-.timer{font-size:40px;text-align:center;color:#ffd36b;font-weight:bold;margin:12px}.attempt{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;border-bottom:1px solid #293850}.good{color:#65e6a8}.bad{color:#ff8d8d}.secret{background:#0b1424;border:1px solid #55dfbd;border-radius:12px;padding:12px;text-align:center}
-.chatBox{background:#0b1424;border:1px solid #263550;border-radius:12px;padding:12px;max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}.chatMessage{background:#263752;border-radius:12px;padding:10px;max-width:88%;align-self:flex-start;overflow-wrap:anywhere}.chatMessage.mine{background:#155343;align-self:flex-end}.chatName{font-size:11px;color:#a9d9cc;font-weight:bold;margin-bottom:4px}.chatTime{font-size:10px;color:#a0aec0;margin-top:5px}.chatRow{display:flex;gap:7px;align-items:center}.chatRow input{flex:1;min-width:0}.chatRow button{width:55px;flex:none}hr{border:0;border-top:1px solid #293850;margin:18px 0}
-.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin:5px auto 8px}.brandMark{width:62px;height:62px;flex:none}.brandWords{font-weight:900;letter-spacing:1.5px;text-align:left;line-height:1.08}.brandWords .top{display:block;color:#f4f7ff;font-size:17px}.brandWords .bottom{display:block;color:#65e6c2;font-size:19px}.brandTag{text-align:center;color:#91a1ba;font-size:11px;letter-spacing:3px;margin:0 0 18px}.instagramFab{position:fixed;right:17px;bottom:17px;width:52px;height:52px;border-radius:50%;background:#d9468f;color:white;display:flex;align-items:center;justify-content:center;box-shadow:0 5px 22px #0009;z-index:999;text-decoration:none;border:2px solid #fff4}.instagramFab svg{width:27px;height:27px}.sectionTitle{color:#65e6c2}
-`;
-document.head.appendChild(style);
+/* ================================
+   MISTRADER NUMBER BATTLE
+   Firebase + Cloudflare Worker V8
+================================ */
 
-function brandHeader(){return `<div class="brand"><svg class="brandMark" viewBox="0 0 100 100" role="img" aria-label="Mistrader crown candle logo"><defs><linearGradient id="mnbg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8affdf"/><stop offset="1" stop-color="#18a98c"/></linearGradient></defs><path d="M12 35 27 45 39 24 50 43 63 24 75 45 89 35 82 61H19Z" fill="none" stroke="url(#mnbg)" stroke-width="5" stroke-linejoin="round"/><path d="M24 67H76M29 76H71" stroke="#65e6c2" stroke-width="5" stroke-linecap="round"/><path d="M35 58V47M45 58V35M55 58V43M65 58V29" stroke="#f5f7ff" stroke-width="4" stroke-linecap="round"/><path d="M31 47h8M41 35h8M51 43h8M61 29h8" stroke="#65e6c2" stroke-width="3"/></svg><div class="brandWords"><span class="top">MISTRADER</span><span class="bottom">NUMBER BATTLE</span></div></div><div class="brandTag">THINK · GUESS · WIN</div>`}
+const firebaseConfig = {
+  apiKey: "AIzaSyAl8vGCm5o2fPiTETi5wn8_ascnNASMLmg",
+  authDomain: "mistrader-number-battle.firebaseapp.com",
+  projectId: "mistrader-number-battle",
+  storageBucket: "mistrader-number-battle.firebasestorage.app",
+  messagingSenderId: "223044234689",
+  appId: "1:223044234689:web:df0c03360c22505fd95340"
+};
 
-function instagramButton(){
- if(document.querySelector(".instagramFab"))return;
- const a=document.createElement("a");
- a.className="instagramFab";
- a.href="https://www.instagram.com/_mistrader58?knvt=cTBmNTIwbDUxZXls";
- a.target="_blank";
- a.rel="noopener noreferrer";
- a.setAttribute("aria-label","Open Mistrader Instagram");
- a.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01" stroke-width="3" stroke-linecap="round"/></svg>`;
- document.body.appendChild(a);
+const API_URL = "https://round-haze-ca07mistrader-auth-game.miskat5807.workers.dev";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+await setPersistence(auth, browserLocalPersistence);
+
+let currentUser = null;
+let currentRoom = null;
+let playerId = null;
+let roomCode = null;
+let playerName = "";
+let screen = "loading";
+let busy = false;
+let pollTimer = null;
+let heartbeatTimer = null;
+let savedHistoryFor = "";
+let lastChatCount = 0;
+
+const root = document.getElementById("app") || document.body;
+
+function addStyles() {
+  if (document.getElementById("mistrader-style")) return;
+
+  const style = document.createElement("style");
+  style.id = "mistrader-style";
+  style.textContent = `
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b0d12;color:#f5f5f5;font-family:Arial,sans-serif}
+  button,input,select{font:inherit}
+  button{cursor:pointer}
+  .app{max-width:520px;margin:auto;padding:18px;min-height:100vh;padding-bottom:45px}
+  .brand{text-align:center;padding:22px 5px}
+  .brand h1{font-size:27px;letter-spacing:1.5px;margin:0;color:#fff}
+  .brand p{color:#9299a8;font-size:12px;letter-spacing:3px}
+  .panel{background:#151923;border:1px solid #272e3d;border-radius:17px;padding:18px;margin:13px 0}
+  .title{font-size:21px;font-weight:800;margin:5px 0 16px}
+  .muted{color:#9ca5b5;font-size:13px;line-height:1.5}
+  .field{width:100%;padding:14px;background:#0c1018;border:1px solid #343d50;color:white;border-radius:10px;margin:7px 0 13px;outline:none}
+  .btn{width:100%;border:0;border-radius:11px;padding:14px;margin:6px 0;background:#e8b847;color:#151515;font-weight:800}
+  .btn.secondary{background:#252d3c;color:white;border:1px solid #3b465b}
+  .btn.danger{background:#9f3434;color:white}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:9px;align-items:center}
+  .row>*{flex:1;min-width:0}
+  .tag{display:inline-block;background:#273348;color:#dce7ff;border-radius:20px;padding:7px 11px;font-size:12px}
+  .code{font-size:30px;letter-spacing:6px;font-weight:900;text-align:center;color:#f3c65e;padding:12px}
+  .score{display:flex;justify-content:space-between;gap:8px}
+  .score>div{background:#202838;border-radius:12px;padding:12px;flex:1;text-align:center}
+  .big{font-size:25px;font-weight:900}
+  .number-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+  .number-grid button{padding:13px 2px;background:#202838;color:white;border:1px solid #39445a;border-radius:9px;font-weight:bold}
+  .number-grid button.selected{background:#e8b847;color:#111}
+  .hint{font-size:22px;font-weight:900;text-align:center;padding:16px;color:#f2c65e}
+  .chatbox{height:190px;overflow:auto;background:#0d1119;padding:10px;border-radius:10px;margin:10px 0}
+  .chatmsg{padding:7px 0;border-bottom:1px solid #252c38;font-size:13px;overflow-wrap:anywhere}
+  .chatmsg b{color:#eac45d}
+  .status{text-align:center;padding:12px;color:#aab4c4;font-size:13px}
+  .history-item{padding:12px 0;border-bottom:1px solid #303746}
+  .error{color:#ff8585;background:#391f27;padding:10px;border-radius:9px;margin:8px 0;font-size:13px}
+  .success{color:#8fe4ad}
+  a{color:#e9c35f}
+  `;
+  document.head.appendChild(style);
 }
 
-function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])}
-
-async function api(path,method="GET",data=null){
- const r=await fetch(API_URL+path,{method,headers:{"Content-Type":"application/json"},body:data?JSON.stringify(data):undefined});
- const out=await r.json().catch(()=>({}));
- if(!r.ok||out.success===false)throw new Error(out.error||out.message||"Server error");
- return out;
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
 }
 
-function saveSession(){
- localStorage.setItem("mnb_playerId",playerId);
- localStorage.setItem("mnb_playerName",playerName);
- localStorage.setItem("mnb_roomCode",roomCode);
+function showError(message) {
+  const el = document.getElementById("message");
+  if (el) el.innerHTML = `<div class="error">${escapeHTML(message)}</div>`;
+  else alert(message);
 }
 
-function stopUpdates(){
- clearInterval(pollTimer);
- clearInterval(heartbeatTimer);
- clearInterval(countdownTimer);
- pollTimer=heartbeatTimer=countdownTimer=null;
- lastDeadline=0;
+function showMessage(message) {
+  const el = document.getElementById("message");
+  if (el) el.innerHTML = `<div class="success">${escapeHTML(message)}</div>`;
 }
 
-function getPlayer(id){return room?.players?.find(p=>p.id===id)}
-function getGame(){return room?.game||{}}
-function getTotalRounds(){return Number(room?.totalRounds||Number(room?.rounds||0)*2)}
-function showError(e){alert(e?.message||"Something went wrong.")}
+async function api(path, method = "GET", data = null) {
+  if (!auth.currentUser) throw new Error("Please login first.");
 
-async function runBusy(fn){
- if(busy)return;
- busy=true;
- try{await fn()}catch(e){showError(e)}
- finally{busy=false}
-}
+  const token = await auth.currentUser.getIdToken();
 
-function audio(){
- const A=window.AudioContext||window.webkitAudioContext;
- if(!A)return null;
- if(!audioContext)audioContext=new A();
- return audioContext;
-}
+  const options = {
+    method,
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "Content-Type": "application/json"
+    }
+  };
 
-async function enableAudio(){
- const c=audio();
- if(c?.state==="suspended")await c.resume();
-}
+  if (data) options.body = JSON.stringify(data);
 
-function tone(freq=800,duration=.08,volume=.06){
- if(!soundEnabled)return;
- try{
-  const c=audio();
-  if(!c||c.state!=="running")return;
-  const o=c.createOscillator(),g=c.createGain();
-  o.type="sine";
-  o.frequency.value=freq;
-  g.gain.setValueAtTime(volume,c.currentTime);
-  g.gain.exponentialRampToValueAtTime(.001,c.currentTime+duration);
-  o.connect(g);
-  g.connect(c.destination);
-  o.start();
-  o.stop(c.currentTime+duration);
- }catch(e){console.log(e)}
-}
+  const res = await fetch(API_URL + path, options);
+  const result = await res.json();
 
-async function toggleSound(){
- soundEnabled=!soundEnabled;
- localStorage.setItem("mnb_sound",soundEnabled?"on":"off");
- if(soundEnabled){await enableAudio();tone(900,.1,.08)}
- render();
-}
-
-function soundButton(){return `<button class="secondary" id="soundToggle">${soundEnabled?"🔊 SOUND ON":"🔇 SOUND OFF"}</button>`}
-function connectSound(){const b=document.querySelector("#soundToggle");if(b)b.onclick=toggleSound}
-
-function homeScreen(){
- stopUpdates();
- app.innerHTML=`${brandHeader()}<p style="text-align:center">Play a real-time 1v1 number battle.</p><div class="card"><h2>Create Room</h2><input id="createName" maxlength="20" placeholder="Your name" value="${esc(playerName)}"><label>Rounds per player</label><select id="rounds">${Array.from({length:8},(_,i)=>{const n=i+3;return `<option value="${n}">${n} rounds each (${n*2} total)</option>`}).join("")}</select><button id="create">CREATE ROOM</button></div><div class="card"><h2>Join Room</h2><input id="joinName" maxlength="20" placeholder="Your name" value="${esc(playerName)}"><input id="joinCode" maxlength="8" placeholder="Enter room code"><button id="join">JOIN ROOM</button></div>${soundButton()}<p class="muted" style="text-align:center">No login required. Good luck!</p>`;
- document.querySelector("#create").onclick=createRoom;
- document.querySelector("#join").onclick=joinRoom;
- connectSound();
- instagramButton();
-}
-
-async function createRoom(){
- const name=document.querySelector("#createName").value.trim();
- const rounds=Number(document.querySelector("#rounds").value);
- if(!name)return alert("Apna naam likho.");
- await runBusy(async()=>{
-  const r=await api("/api/rooms","POST",{name,playerName:name,rounds});
-  playerName=name;playerId=r.playerId;room=r.room;roomCode=r.code||r.room.code;
-  saveSession();beginUpdates();
- });
-}
-
-async function joinRoom(){
- const name=document.querySelector("#joinName").value.trim();
- const code=document.querySelector("#joinCode").value.trim().toUpperCase();
- if(!name||!code)return alert("Naam aur room code bharo.");
- await runBusy(async()=>{
-  const r=await api("/api/rooms/"+encodeURIComponent(code)+"/join","POST",{name,playerName:name});
-  playerName=name;playerId=r.playerId;room=r.room;roomCode=r.room.code||code;
-  saveSession();beginUpdates();
- });
-}
-
-function beginUpdates(){
- stopUpdates();
- render();
- pollTimer=setInterval(refreshRoom,1800);
- heartbeatTimer=setInterval(sendHeartbeat,15000);
-}
-
-async function sendHeartbeat(){
- if(!roomCode||!playerId||document.visibilityState!=="visible")return;
- try{await api("/api/rooms/"+encodeURIComponent(roomCode)+"/heartbeat","POST",{playerId})}
- catch(e){console.log("Heartbeat:",e.message)}
-}
-
-async function refreshRoom(){
- if(!roomCode||!playerId||busy)return;
- const active=document.activeElement;
- if(active&&app.contains(active)&&["INPUT","TEXTAREA","SELECT"].includes(active.tagName))return;
- try{
-  const r=await api("/api/rooms/"+encodeURIComponent(roomCode)+"?playerId="+encodeURIComponent(playerId));
-  if(!r.room)return;
-  if(JSON.stringify(r.room)!==JSON.stringify(room)){room=r.room;render()}
- }catch(e){console.log("Refresh:",e.message)}
-}
-
-async function action(path,data={}){
- await runBusy(async()=>{
-  const r=await api("/api/rooms/"+encodeURIComponent(roomCode)+path,"POST",{playerId,...data});
-  if(r.room)room=r.room;
-  render();
- });
-}
-
-function leaveRoom(){
- stopUpdates();
- room=null;roomCode="";playerId="";
- localStorage.removeItem("mnb_roomCode");
- localStorage.removeItem("mnb_playerId");
- homeScreen();
-}
-
-function lobbyScreen(){
- const players=room.players||[];
- app.innerHTML=`${brandHeader()}<h1>ROOM LOBBY</h1><div class="card"><p class="muted">ROOM CODE</p><div class="big">${esc(room.code)}</div><button class="secondary" id="copy">COPY ROOM CODE</button><h2>Players (${players.length}/2)</h2>${players.map(p=>`<p>👤 <b>${esc(p.name)}</b> ${p.id===playerId?"(You)":""}</p>`).join("")}<p>Rounds per player: <b>${room.rounds}</b></p><p>Total match rounds: <b>${getTotalRounds()}</b></p>${players.length<2?"<p>Waiting for second player...</p>":""}${players.length===2&&players[0].id===playerId?`<button id="start">START MATCH</button>`:""}${players.length===2&&players[0].id!==playerId?"<p>Room creator will start the game.</p>":""}</div>${soundButton()}<button class="secondary" id="leave">BACK TO HOME</button>`;
- document.querySelector("#copy").onclick=async()=>{
-  try{await navigator.clipboard.writeText(room.code);alert("Room code copied!")}
-  catch{alert("Room code: "+room.code)}
- };
- document.querySelector("#leave").onclick=leaveRoom;
- const s=document.querySelector("#start");
- if(s)s.onclick=()=>action("/start");
- connectSound();
- instagramButton();
-}
-
-function timerValue(){
- const d=Number(getGame().deadline||0);
- return d?Math.max(0,Math.ceil((d-Date.now())/1000)):TURN_SECONDS;
-}
-
-function startTimer(){
- clearInterval(countdownTimer);
- const g=getGame();
- if(!g.secretLocked||g.completed||!g.deadline)return;
- const d=Number(g.deadline);
- if(d!==lastDeadline){lastDeadline=d;lastSoundSecond=-1}
- countdownTimer=setInterval(()=>{
-  const s=timerValue(),el=document.querySelector("#timer");
-  if(el)el.textContent=s+"s";
-  if(soundEnabled&&s>0&&s!==lastSoundSecond){
-   lastSoundSecond=s;
-   tone(s<=3?1250:760,.08,s<=3?.12:.05);
+  if (!res.ok || result.success === false) {
+    throw new Error(result.message || "Server request failed");
   }
-  if(s===0){tone(430,.3,.12);clearInterval(countdownTimer)}
- },200);
+
+  return result;
 }
 
-function attemptList(list=[]){
- if(!list.length)return `<p class="muted">No attempts yet.</p>`;
- return list.map((a,i)=>{
-  const r=String(a.result||"").toUpperCase();
-  let label=r;
-  if(r==="HIGHER")label="Go Higher ↑";
-  if(r==="LOWER")label="Go Lower ↓";
-  if(r==="CORRECT")label="Correct!";
-  if(r==="TIMEOUT")label="Timeout";
-  const cls=r==="CORRECT"?"good":r==="TIMEOUT"?"bad":"";
-  return `<div class="attempt"><span>${i+1}. ${a.number==null?"No guess":esc(a.number)}</span><b class="${cls}">${label}</b></div>`;
- }).join("");
+function stopTimers() {
+  if (pollTimer) clearInterval(pollTimer);
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  pollTimer = null;
+  heartbeatTimer = null;
 }
 
-function chatHTML(){
- const msgs=room.chat||[];
- return `<div class="card"><h2>💬 LIVE CHAT</h2><div class="chatBox" id="chatMessages">${msgs.length?msgs.map(m=>`<div class="chatMessage ${m.playerId===playerId?"mine":""}"><div class="chatName">${esc(m.name)} ${m.playerId===playerId?"(You)":""}</div><div>${esc(m.message)}</div><div class="chatTime">${m.time?new Date(m.time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):""}</div></div>`).join(""):`<p class="muted" style="text-align:center">No messages yet.</p>`}</div><div class="chatRow"><input id="chatInput" maxlength="300" placeholder="Type a message..."><button id="sendChat">➤</button></div><p class="muted">Maximum 300 characters.</p></div>`;
+function startTimers() {
+  stopTimers();
+
+  pollTimer = setInterval(async () => {
+    if (!roomCode || !currentUser) return;
+    try {
+      const result = await api(`/api/rooms/${roomCode}`);
+      currentRoom = result.room;
+      render();
+      await saveFinishedHistory();
+    } catch (e) {
+      console.error(e);
+    }
+  }, 1800);
+
+  heartbeatTimer = setInterval(async () => {
+    if (!roomCode || !currentUser) return;
+    try {
+      await api(`/api/rooms/${roomCode}/heartbeat`, "POST", {});
+    } catch (e) {
+      console.error(e);
+    }
+  }, 15000);
 }
 
-async function sendChat(){
- const input=document.querySelector("#chatInput"),message=input?.value.trim();
- if(!message)return;
- if(message.length>300)return alert("Maximum 300 characters.");
- const b=document.querySelector("#sendChat");
- if(b)b.disabled=true;
- try{
-  const r=await api("/api/rooms/"+encodeURIComponent(roomCode)+"/chat","POST",{playerId,message});
-  if(r.room){
-   room=r.room;render();
-   const box=document.querySelector("#chatMessages");
-   if(box)box.scrollTop=box.scrollHeight;
+function shell(content) {
+  root.innerHTML = `
+    <div class="app">
+      <header class="brand">
+        <h1>MISTRADER</h1>
+        <p>NUMBER BATTLE</p>
+      </header>
+      ${content}
+      <div id="message"></div>
+      <div class="status">MISTRADER NUMBER BATTLE · Online Game</div>
+    </div>`;
+}
+
+function authScreen() {
+  screen = "auth";
+  shell(`
+    <section class="panel">
+      <div class="title">Welcome to Number Battle</div>
+      <p class="muted">Login or create your account to play online.</p>
+      <input class="field" id="email" type="email" placeholder="Email address">
+      <input class="field" id="password" type="password" placeholder="Password">
+      <input class="field" id="username" placeholder="Your player name (signup only)">
+      <button class="btn" id="login">LOGIN</button>
+      <button class="btn secondary" id="signup">CREATE ACCOUNT</button>
+    </section>
+  `);
+
+  document.getElementById("login").onclick = async () => {
+    await runBusy(async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      await signInWithEmailAndPassword(auth, email, password);
+    });
+  };
+
+  document.getElementById("signup").onclick = async () => {
+    await runBusy(async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const name = document.getElementById("username").value.trim();
+
+      if (name.length < 2) throw new Error("Enter a player name.");
+      if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+
+      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(credential.user, { displayName: name });
+
+      await setDoc(doc(db, "users", credential.user.uid), {
+        uid: credential.user.uid,
+        name,
+        email,
+        createdAt: new Date().toISOString()
+      });
+    });
+  };
+}
+
+async function runBusy(fn) {
+  if (busy) return;
+  busy = true;
+  try {
+    await fn();
+  } catch (e) {
+    showError(e.message || "Something went wrong");
+  } finally {
+    busy = false;
   }
- }catch(e){showError(e)}
 }
 
-function connectChat(){
- const input=document.querySelector("#chatInput"),b=document.querySelector("#sendChat");
- if(b)b.onclick=sendChat;
- if(input)input.addEventListener("keydown",e=>{
-  if(e.key==="Enter"){e.preventDefault();sendChat()}
- });
- const box=document.querySelector("#chatMessages");
- if(box)box.scrollTop=box.scrollHeight;
+async function getDisplayName() {
+  if (!currentUser) return "Player";
+
+  if (currentUser.displayName) return currentUser.displayName;
+
+  try {
+    const snap = await getDoc(doc(db, "users", currentUser.uid));
+    if (snap.exists() && snap.data().name) return snap.data().name;
+  } catch (e) {
+    console.error(e);
+  }
+
+  return currentUser.email?.split("@")[0] || "Player";
 }
 
-function gameScreen(){
- const g=getGame(),players=room.players||[],setter=getPlayer(g.setterId),guesser=getPlayer(g.guesserId);
- const completed=g.completed===true,locked=g.secretLocked===true;
- const isSetter=g.setterId===playerId,isGuesser=g.guesserId===playerId;
- app.innerHTML=`${brandHeader()}<div class="card"><div class="players">${players.map(p=>`<div><b>${esc(p.name)} ${p.id===playerId?"(You)":""}</b><p class="muted">${p.id===g.setterId?"Number Setter":"Guesser"}</p></div>`).join("")}</div><p style="text-align:center">ROUND ${room.currentRound||1} / ${getTotalRounds()}</p><p class="muted" style="text-align:center">${room.rounds} rounds each</p></div><div class="card">${completed?`<h2>Round ${room.currentRound} completed!</h2><div class="big">${g.secretNumber??"?"}</div><p>Secret number</p><p>Setter: <b>${esc(setter?.name||"Player")}</b></p><p>Guesser: <b>${esc(guesser?.name||"Player")}</b></p><p>Attempts this round: <b>${(g.attempts||[]).length}</b></p><h2>All attempts</h2>${attemptList(g.attempts)}${players[0]?.id===playerId?`<button id="next">${room.currentRound>=getTotalRounds()?"SHOW FINAL SUMMARY":"START NEXT ROUND"}</button>`:"<p>Waiting for room creator...</p>"}`:`<h2>Number Setter</h2><p><b>${esc(setter?.name||"Waiting...")}</b> is the number setter.</p>${!locked&&isSetter?`<p>Choose a secret number between 1 and 100.</p><input id="secret" type="number" min="1" max="100" placeholder="Secret number"><button id="lock">LOCK SECRET NUMBER</button>`:""}${!locked&&!isSetter?"<p>Waiting for setter to lock the number...</p>":""}${locked?`<div class="secret">${isSetter?`<p>Your secret number</p><div class="big">${g.secretNumber??"?"}</div>`:"<p>🔒 Opponent's secret number is hidden</p>"}</div><hr><h2>Guessing Turn</h2><p><b>${esc(guesser?.name||"Player")}</b> is guessing.</p><div class="timer" id="timer">${timerValue()}s</div><p class="muted" style="text-align:center">30 seconds per attempt.</p>${isGuesser?`<input id="guess" type="number" min="1" max="100" placeholder="Guess 1 to 100"><button id="submitGuess">SUBMIT GUESS</button>`:"<p>Waiting for opponent's guess...</p>"}<h2>Attempt History</h2>${attemptList(g.attempts)}`:""}`}</div>${chatHTML()}${soundButton()}<button class="secondary" id="leave">LEAVE ROOM</button>`;
- const lock=document.querySelector("#lock");
- if(lock)lock.onclick=()=>{
-  const n=Number(document.querySelector("#secret").value);
-  if(!Number.isInteger(n)||n<1||n>100)return alert("Number 1 se 100 ke beech hona chahiye.");
-  action("/lock",{number:n});
- };
- const submit=document.querySelector("#submitGuess");
- if(submit)submit.onclick=()=>{
-  const n=Number(document.querySelector("#guess").value);
-  if(!Number.isInteger(n)||n<1||n>100)return alert("Guess 1 se 100 ke beech hona chahiye.");
-  clearInterval(countdownTimer);
-  action("/guess",{number:n});
- };
- const next=document.querySelector("#next");
- if(next)next.onclick=()=>action("/next-round");
- document.querySelector("#leave").onclick=leaveRoom;
- connectSound();
- connectChat();
- if(locked&&!completed)startTimer();
- else clearInterval(countdownTimer);
- instagramButton();
+function homeScreen() {
+  screen = "home";
+  shell(`
+    <section class="panel">
+      <div class="title">Welcome, ${escapeHTML(playerName)}</div>
+      <p class="muted">Ready to challenge another player?</p>
+      <button class="btn" id="create">CREATE ROOM</button>
+      <button class="btn secondary" id="join">JOIN ROOM</button>
+      <button class="btn secondary" id="history">MATCH HISTORY</button>
+      <button class="btn secondary" id="profile">MY PROFILE</button>
+      <button class="btn danger" id="logout">LOG OUT</button>
+    </section>
+    <section class="panel">
+      <p class="muted">Game rules</p>
+      <p>• Secret number range: 1–100</p>
+      <p>• Each guessing turn: 30 seconds</p>
+      <p>• Higher / Lower hints</p>
+      <p>• Players alternate roles every round</p>
+    </section>
+    <p class="muted" style="text-align:center">
+      <a href="https://www.instagram.com/_mistrader58/" target="_blank" rel="noopener">Instagram · @mistrader58</a>
+    </p>
+  `);
+
+  document.getElementById("create").onclick = createRoomScreen;
+  document.getElementById("join").onclick = joinRoomScreen;
+  document.getElementById("history").onclick = historyScreen;
+  document.getElementById("profile").onclick = profileScreen;
+  document.getElementById("logout").onclick = async () => {
+    stopTimers();
+    localStorage.removeItem("mnb_room");
+    localStorage.removeItem("mnb_player");
+    await signOut(auth);
+  };
 }
 
-function summaryScreen(){
- const players=room.players||[],history=room.history||[],result=room.finalResult||{},totals=result.totals||{};
- const winner=players.find(p=>p.id===result.winnerId);
- const reason=String(result.endReason||"").toUpperCase();
- const totalFor=id=>{
-  const v=totals[id];
-  if(typeof v==="number")return v;
-  if(v&&typeof v.total==="number")return v.total;
-  return history.filter(r=>r.guesserId===id).reduce((s,r)=>s+(r.attempts||[]).length,0);
- };
- app.innerHTML=`${brandHeader()}<h1>MATCH FINISHED</h1><div class="card">${reason==="PLAYER_OUT"?"<h2 class='bad'>PLAYER OUT</h2>":""}${reason==="DISCONNECTED"?"<h2 class='bad'>PLAYER DISCONNECTED</h2>":""}<h2 style="text-align:center">${winner?"🏆 "+esc(winner.name)+" WINS!":"DRAW!"}</h2><p style="text-align:center">Fewer total guessing attempts wins.</p><hr>${players.map(p=>`<div class="attempt"><b>${esc(p.name)}</b><b>${totalFor(p.id)} attempts</b></div>`).join("")}</div><div class="card"><h2>ROUND BY ROUND SUMMARY</h2>${history.length?history.map((r,i)=>{
-  const s=players.find(p=>p.id===r.setterId),g=players.find(p=>p.id===r.guesserId);
-  return `<hr><h2>Round ${r.roundNumber||i+1}</h2><p>Setter: <b>${esc(s?.name||"Player")}</b></p><p>Guesser: <b>${esc(g?.name||"Player")}</b></p><p>Secret number: <b>${r.secretNumber??"Unknown"}</b></p><p>Attempts: <b>${(r.attempts||[]).length}</b></p>${attemptList(r.attempts||[])}`;
- }).join(""):"<p>No round history available.</p>"}</div><button id="home">BACK TO HOME</button>`;
- document.querySelector("#home").onclick=leaveRoom;
- instagramButton();
+function createRoomScreen() {
+  screen = "create";
+  shell(`
+    <section class="panel">
+      <div class="title">Create New Room</div>
+      <label class="muted">Player name</label>
+      <input class="field" id="playerName" value="${escapeHTML(playerName)}">
+      <label class="muted">Rounds per player</label>
+      <select class="field" id="rounds">
+        <option value="3">3 rounds each</option>
+        <option value="5" selected>5 rounds each</option>
+        <option value="7">7 rounds each</option>
+        <option value="10">10 rounds each</option>
+      </select>
+      <button class="btn" id="makeRoom">CREATE ROOM</button>
+      <button class="btn secondary" id="back">BACK</button>
+    </section>
+  `);
+
+  document.getElementById("back").onclick = homeScreen;
+  document.getElementById("makeRoom").onclick = () => runBusy(async () => {
+    playerName = document.getElementById("playerName").value.trim();
+    if (!playerName) throw new Error("Enter your player name.");
+
+    const rounds = Number(document.getElementById("rounds").value);
+    const result = await api("/api/rooms", "POST", {
+      name: playerName,
+      playerName,
+      rounds
+    });
+
+    playerId = result.playerId;
+    roomCode = result.code;
+    currentRoom = result.room;
+    localStorage.setItem("mnb_room", roomCode);
+    localStorage.setItem("mnb_player", playerId);
+    startTimers();
+    render();
+  });
 }
 
-function render(){
- if(!room){homeScreen();return}
- if(room.status==="finished"||room.finalResult){stopUpdates();summaryScreen()}
- else if(room.status==="waiting")lobbyScreen();
- else gameScreen();
+function joinRoomScreen() {
+  screen = "join";
+  shell(`
+    <section class="panel">
+      <div class="title">Join Room</div>
+      <input class="field" id="joinName" value="${escapeHTML(playerName)}" placeholder="Your player name">
+      <input class="field" id="roomCode" maxlength="6" placeholder="Enter 6 digit room code">
+      <button class="btn" id="joinRoom">JOIN GAME</button>
+      <button class="btn secondary" id="back">BACK</button>
+    </section>
+  `);
+
+  document.getElementById("back").onclick = homeScreen;
+  document.getElementById("joinRoom").onclick = () => runBusy(async () => {
+    playerName = document.getElementById("joinName").value.trim();
+    const code = document.getElementById("roomCode").value.trim().toUpperCase();
+
+    if (!playerName) throw new Error("Enter your name.");
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error("Enter a valid 6-character room code.");
+
+    const result = await api(`/api/rooms/${code}/join`, "POST", {
+      name: playerName,
+      playerName
+    });
+
+    playerId = result.playerId;
+    roomCode = code;
+    currentRoom = result.room;
+    localStorage.setItem("mnb_room", roomCode);
+    localStorage.setItem("mnb_player", playerId);
+    startTimers();
+    render();
+  });
 }
 
-async function restoreSession(){
- if(!playerId||!roomCode){homeScreen();return}
- try{
-  const r=await api("/api/rooms/"+encodeURIComponent(roomCode)+"?playerId="+encodeURIComponent(playerId));
-  if(!r.room)throw new Error("Room not found.");
-  room=r.room;
-  if(room.status==="finished"||room.finalResult){stopUpdates();summaryScreen();return}
-  beginUpdates();
- }catch(e){
-  console.log(e);
-  playerId="";roomCode="";
-  localStorage.removeItem("mnb_playerId");
-  localStorage.removeItem("mnb_roomCode");
-  homeScreen();
- }
+function playerById(id) {
+  return currentRoom?.players?.find(p => p.id === id);
 }
 
-instagramButton();
-restoreSession();
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
+function isMyTurn() {
+  return currentRoom?.game?.setterId === playerId ||
+    currentRoom?.game?.guesserId === playerId;
+}
+
+function lobbyScreen() {
+  screen = "lobby";
+  const players = currentRoom.players || [];
+
+  shell(`
+    <section class="panel">
+      <div class="title">Room Lobby</div>
+      <div class="code">${escapeHTML(roomCode)}</div>
+      <p class="muted" style="text-align:center">Share this code with your opponent.</p>
+      <button class="btn secondary" id="copy">COPY ROOM CODE</button>
+      <hr style="border-color:#303746">
+      <p><b>Players</b></p>
+      ${players.map(p => `<p>👤 ${escapeHTML(p.name)}</p>`).join("")}
+      <p class="muted">${players.length}/2 players joined</p>
+      ${playerId === currentRoom.creatorId
+        ? `<button class="btn" id="start" ${players.length !== 2 ? "disabled" : ""}>START GAME</button>`
+        : `<p class="status">Waiting for room creator to start...</p>`}
+      <button class="btn secondary" id="home">BACK TO HOME</button>
+    </section>
+  `);
+
+  document.getElementById("copy").onclick = async () => {
+    await navigator.clipboard.writeText(roomCode);
+    showMessage("Room code copied!");
+  };
+
+  document.getElementById("home").onclick = leaveRoom;
+
+  const start = document.getElementById("start");
+  if (start) start.onclick = () => runBusy(async () => {
+    const result = await api(`/api/rooms/${roomCode}/start`, "POST", {});
+    currentRoom = result.room;
+    render();
+  });
+}
+
+function gameScreen() {
+  screen = "game";
+  const game = currentRoom.game;
+  const setter = playerById(game.setterId);
+  const guesser = playerById(game.guesserId);
+  const isSetter = game.setterId === playerId;
+  const isGuesser = game.guesserId === playerId;
+  const attempts = game.attempts || [];
+  const deadline = game.deadline || 0;
+  const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+
+  const history = currentRoom.history || [];
+  const myAttempts = history
+    .filter(r => r.guesserId === playerId)
+    .reduce((sum, r) => sum + (r.attempts || []).length, 0);
+
+  shell(`
+    <section class="panel">
+      <div class="row">
+        <div><span class="tag">ROUND ${currentRoom.currentRound}/${currentRoom.totalRounds}</span></div>
+        <div style="text-align:right"><span class="tag">ROOM ${escapeHTML(roomCode)}</span></div>
+      </div>
+      <div class="score" style="margin-top:14px">
+        <div><div class="muted">Setter</div><b>${escapeHTML(setter?.name || "")}</b></div>
+        <div><div class="muted">Guesser</div><b>${escapeHTML(guesser?.name || "")}</b></div>
+      </div>
+      ${isSetter && !game.secretLocked ? `
+        <div class="title" style="margin-top:20px">Choose Secret Number</div>
+        <p class="muted">Select a number from 1 to 100. Your opponent cannot see it.</p>
+        <input class="field" id="secretNumber" type="number" min="1" max="100" placeholder="Your secret number">
+        <button class="btn" id="lockNumber">LOCK NUMBER</button>
+      ` : ""}
+      ${isSetter && game.secretLocked && !game.completed ? `
+        <div class="hint">Your secret number is locked 🔒</div>
+        <p class="muted" style="text-align:center">Waiting for ${escapeHTML(guesser?.name || "opponent")} to guess.</p>
+      ` : ""}
+      ${isGuesser && game.secretLocked && !game.completed ? `
+        <div class="title" style="margin-top:18px">Guess the Number</div>
+        <div class="hint" id="timer">⏱ ${seconds} seconds</div>
+        <input class="field" id="guessNumber" type="number" min="1" max="100" placeholder="Enter number 1–100">
+        <button class="btn" id="submitGuess">SUBMIT GUESS</button>
+      ` : ""}
+      ${game.completed ? `
+        <div class="hint">${game.result === "CORRECT" ? "ROUND COMPLETE 🎉" : escapeHTML(game.result || "ROUND COMPLETE")}</div>
+        <p class="muted" style="text-align:center">Secret number: <b>${game.secretNumber ?? "Not available"}</b></p>
+        <p class="muted" style="text-align:center">Attempts this round: ${attempts.length}</p>
+        ${playerId === currentRoom.creatorId
+          ? `<button class="btn" id="nextRound">${currentRoom.currentRound >= currentRoom.totalRounds ? "SHOW FINAL RESULT" : "NEXT ROUND"}</button>`
+          : `<p class="status">Waiting for next round...</p>`}
+      ` : ""}
+      <div style="margin-top:15px">
+        <p class="muted">Attempts this round</p>
+        ${attempts.map(a => `<div class="history-item">${a.number === null ? "Timeout" : "Guess: " + a.number} · <b>${escapeHTML(a.result)}</b></div>`).join("") || `<p class="muted">No guesses yet.</p>`}
+      </div>
+      <p class="muted">Your total guesses: ${myAttempts}</p>
+    </section>
+    ${chatMarkup()}
+  `);
+
+  const lock = document.getElementById("lockNumber");
+  if (lock) lock.onclick = () => runBusy(async () => {
+    const number = Number(document.getElementById("secretNumber").value);
+    if (!Number.isInteger(number) || number < 1 || number > 100) {
+      throw new Error("Choose a number from 1 to 100.");
+    }
+    const result = await api(`/api/rooms/${roomCode}/lock`, "POST", { number });
+    currentRoom = result.room;
+    render();
+  });
+
+  const guess = document.getElementById("submitGuess");
+  if (guess) guess.onclick = () => runBusy(async () => {
+    const number = Number(document.getElementById("guessNumber").value);
+    if (!Number.isInteger(number) || number < 1 || number > 100) {
+      throw new Error("Guess must be between 1 and 100.");
+    }
+    const result = await api(`/api/rooms/${roomCode}/guess`, "POST", { number });
+    currentRoom = result.room;
+    render();
+  });
+
+  const next = document.getElementById("nextRound");
+  if (next) next.onclick = () => runBusy(async () => {
+    const result = await api(`/api/rooms/${roomCode}/next-round`, "POST", {});
+    currentRoom = result.room;
+    render();
+    await saveFinishedHistory();
+  });
+
+  const chatForm = document.getElementById("chatForm");
+  if (chatForm) chatForm.onsubmit = async e => {
+    e.preventDefault();
+    await sendChat();
+  };
+
+  updateTimer();
+}
+
+function updateTimer() {
+  const timer = document.getElementById("timer");
+  if (!timer || !currentRoom?.game?.deadline) return;
+
+  const seconds = Math.max(0, Math.ceil((currentRoom.game.deadline - Date.now()) / 1000));
+  timer.textContent = `⏱ ${seconds} seconds`;
+}
+
+function chatMarkup() {
+  const messages = currentRoom?.chat || [];
+
+  return `
+    <section class="panel">
+      <div class="title">Live Chat</div>
+      <div class="chatbox" id="chatbox">
+        ${messages.map(m => `
+          <div class="chatmsg">
+            <b>${escapeHTML(m.name)}:</b>
+            ${escapeHTML(m.message)}
+          </div>
+        `).join("") || `<p class="muted">No messages yet. Say hello!</p>`}
+      </div>
+      <form id="chatForm" class="row">
+        <input class="field" id="chatInput" maxlength="300" placeholder="Type a message..." style="margin:0">
+        <button class="btn" type="submit" style="flex:0 0 85px">SEND</button>
+      </form>
+    </section>
+  `;
+}
+
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const message = input?.value.trim();
+  if (!message) return;
+
+  try {
+    const result = await api(`/api/rooms/${roomCode}/chat`, "POST", 
