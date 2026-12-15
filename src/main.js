@@ -1,3 +1,4 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
 
 import {
@@ -534,7 +535,6 @@ function dashboardScreen() {
   };
 }
 
-// PART 2 CO
 async function refreshRoom() {
   if (!roomCode || !currentUser) return;
 
@@ -1155,4 +1155,3 @@ async function initialize() {
 }
 
 initialize();
-          
