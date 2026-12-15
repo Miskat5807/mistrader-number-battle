@@ -1,3 +1,4 @@
+
 const API_URL = "https://purple-surf-1f9amiskatloge.miskat5807.workers.dev";
 const app = document.querySelector("#app");
 
