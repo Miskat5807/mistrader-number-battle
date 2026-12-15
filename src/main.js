@@ -123,7 +123,7 @@ async function runBusy(action) {
   if (busy) return;
 
   busy = true;
-  render();
+  
 
   try {
     await action();
