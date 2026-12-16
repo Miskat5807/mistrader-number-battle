@@ -1,0 +1,62 @@
+name: Deploy MISTRADER Worker
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "worker.js"
+      - ".github/workflows/deploy-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read existing Cloudflare KV binding
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "157f847a1b44a1ca0e8e2c23aef2a694"
+          CLOUDFLARE_WORKER_NAME: "round-haze-ca07mistrader-auth-game"
+        run: |
+          set -euo pipefail
+          SETTINGS="$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$CLOUDFLARE_WORKER_NAME/settings")"
+          echo "$SETTINGS" | jq -e '.success == true' >/dev/null
+          KV_ID="$(echo "$SETTINGS" | jq -r '.result.bindings[] | select(.type == "kv_namespace" and .name == "ROOMS") | .namespace_id' | head -n 1)"
+          test -n "$KV_ID" && test "$KV_ID" != "null"
+          echo "ROOMS_NAMESPACE_ID=$KV_ID" >> "$GITHUB_ENV"
+
+      - name: Create Wrangler configuration
+        run: |
+          cat > wrangler.toml <<EOF
+          name = "round-haze-ca07mistrader-auth-game"
+          main = "worker.js"
+          compatibility_date = "2026-12-08"
+          account_id = "157f847a1b44a1ca0e8e2c23aef2a694"
+
+          [[kv_namespaces]]
+          binding = "ROOMS"
+          id = "$ROOMS_NAMESPACE_ID"
+
+          [vars]
+          FIREBASE_PROJECT_ID = "mistrader-number-battle"
+          EOF
+
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "157f847a1b44a1ca0e8e2c23aef2a694"
+          command: deploy
