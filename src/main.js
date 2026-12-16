@@ -464,7 +464,12 @@ async function saveMatchHistory() {
       isWinner: result.winnerId === me?.id,
       isDraw: !!result.isDraw,
       myAttempts: result.totals?.find(x => x.uid === currentUser.uid)?.attempts || 0,
-      rounds: room.history || [],
+      players: (room.players || []).map(p => ({ id: p.id, uid: p.uid, name: p.name })),
+      rounds: (room.history || []).map(r => ({
+        ...r,
+        setterName: room.players?.find(p => p.id === r.setterId || p.uid === r.setterId)?.name || "Player",
+        guesserName: room.players?.find(p => p.id === r.guesserId || p.uid === r.guesserId)?.name || "Player"
+      })),
       totalRounds: room.totalRounds || 0,
       endReason: result.endReason || "COMPLETED",
       completedAt: Date.now()
@@ -498,7 +503,7 @@ async function matchHistory() {
             <div class="muted small">${new Date(m.completedAt).toLocaleString()}</div>
             ${(m.rounds || []).map(r => {
               const attempts = Array.isArray(r.attempts) ? r.attempts : [];
-              return `<div class="player"><b>Round ${escapeHTML(r.round ?? r.roundNumber ?? "?")}</b><div class="small">Setter: ${escapeHTML(r.setterName || playerNameById(r.setterId))} · Guesser: ${escapeHTML(r.guesserName || playerNameById(r.guesserId))}</div><div class="small">Secret: ${r.secretNumber ?? "Not recorded"} · Attempts: ${r.attemptCount ?? attempts.length}</div>${attempts.map((a,i) => `<div class="attempt"><b>#${i+1} · ${a.number ?? "No guess"}</b><span>${escapeHTML(a.result || "No hint")}</span></div>`).join("")}<div class="small">${escapeHTML(r.result || "Round completed")}</div></div>`;
+              return `<div class="player"><b>Round ${escapeHTML(r.round ?? r.roundNumber ?? "?")}</b><div class="small">Setter: ${escapeHTML(r.setterName || "Player")} · Guesser: ${escapeHTML(r.guesserName || "Player")}</div><div class="small">Secret: ${r.secretNumber ?? "Not recorded"} · Attempts: ${r.attemptCount ?? attempts.length}</div>${attempts.map((a,i) => `<div class="attempt"><b>#${i+1} · ${a.number ?? "No guess"}</b><span>${escapeHTML(a.result || "No hint")}</span></div>`).join("")}<div class="small">${escapeHTML(r.result || "Round completed")}</div></div>`;
             }).join("")}
           </div>`).join("") : `<p class="muted center">No completed matches yet.</p>`}
       </div>`);
