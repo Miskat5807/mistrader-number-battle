@@ -109,7 +109,7 @@ function shell(content) {
         <div class="sub">CHALLENGE YOUR FRIEND • 1 VS 1</div>
       </header>
       ${content}
-      <a class="social" href="https://www.instagram.com/" target="_blank" rel="noopener">Instagram</a>
+      <a class="social" href="https://www.instagram.com/_mistrader58?jplx=cTBmNTIwbDUxZXls" target="_blank" rel="noopener">Instagram · @_mistrader58</a>
     </div>`;
 }
 
