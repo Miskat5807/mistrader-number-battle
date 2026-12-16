@@ -1,0 +1,6 @@
+{
+  "appId": "com.mistrader.numberbattle",
+  "appName": "MISTRADER NUMBER BATTLE",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}
