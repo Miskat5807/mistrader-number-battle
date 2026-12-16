@@ -1,7 +1,5 @@
 
 import { initializeApp } from "firebase/app";
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
-
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -38,12 +36,13 @@ const MAX_NAME = 20;
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
-const storage = getStorage(firebaseApp);
 
 const app = document.querySelector("#app");
 
 let currentUser = null;
 let playerName = "";
+let profilePhotoData = "";
+let selectedRounds = 5;
 let room = null;
 let roomCode = "";
 let timerInterval = null;
@@ -115,7 +114,25 @@ function style() {
     .profile-panel{display:none;background:#1b2940;border:1px solid #34425d;border-radius:13px;padding:14px;margin:0 0 14px}
     .profile-panel.open{display:block}
     .profile-id{overflow-wrap:anywhere;font-size:11px;color:#aebbd0;margin:6px 0}
-    .profile-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid #68e0ff;background:#253650;display:block;margin:10px 0}
+    .profile-avatar{width:76px;height:76px;border-radius:50%;object-fit:cover;border:2px solid #68e0ff;background:#253650;display:block;margin:12px 0}
+    .profile-photo-wrap{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+    .photo-upload-label{display:inline-flex;align-items:center;justify-content:center;background:#20344d;border:1px solid #3b5878;color:#dff7ff;border-radius:10px;padding:11px 14px;font-size:13px;font-weight:700;cursor:pointer}
+    .photo-upload-label input{display:none}
+    .round-picker{background:linear-gradient(145deg,#14243a,#101a2b);border:1px solid #31506b;border-radius:18px;padding:20px;margin:13px 0;box-shadow:0 16px 40px #0005}
+    .round-picker-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+    .round-picker-title{font-size:21px;font-weight:900;color:#f4fbff}
+    .round-picker-sub{font-size:12px;color:#9db1c9;line-height:1.5;margin-bottom:16px}
+    .round-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+    .round-option{min-height:66px!important;padding:8px 4px!important;border:1px solid #354b67!important;background:#17283e!important;color:#dceafa!important;border-radius:12px!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+    .round-option strong{font-size:21px;line-height:1}
+    .round-option span{font-size:9px;color:#9db1c9;font-weight:600}
+    .round-option.active{background:linear-gradient(145deg,#0c9dbb,#25c7d9)!important;color:#04131c!important;border:1px solid #72efff!important;box-shadow:0 0 0 2px #38d9ef30,0 8px 20px #04b6d433}
+    .round-option.active span{color:#073044}
+    .round-selection-summary{display:flex;align-items:center;justify-content:space-between;background:#0c1728;border:1px solid #2b405b;border-radius:11px;padding:12px 14px;margin:15px 0;color:#a9bdd4;font-size:12px}
+    .round-selection-summary b{color:#66e5f4;font-size:18px}
+    .round-picker-actions{display:flex;gap:9px;margin-top:12px}
+    .round-picker-actions button{flex:1}
+    @media(max-width:380px){.round-options{gap:7px}.round-option{min-height:60px!important}}
     .navtools .secondary{width:auto}
   `;
   document.head.appendChild(s);
@@ -128,7 +145,7 @@ function shell(content) {
   const activeValue = activeId ? active.value : null;
   app.innerHTML = `
     <div class="wrap">
-      ${currentUser ? `<div class="navtools"><button class="secondary" onclick="backToHome()">← Back</button><button class="secondary" onclick="toggleProfile()">👤 Profile</button></div><div class="profile-panel" id="profilePanel"><b>My Profile</b><img class="profile-avatar" id="profileAvatar" src="${escapeHTML(currentUser.photoURL || "")}" alt="Profile picture"><div class="profile-id">${escapeHTML(playerName)}</div><label for="profilePhotoInput">Choose your profile picture</label><input id="profilePhotoInput" type="file" accept="image/*" onchange="uploadProfilePhoto(event)"><button class="secondary" style="width:100%" onclick="editName()">Edit Player Name</button><div class="profile-id">Player ID: ${escapeHTML(currentUser.uid)}</div><button class="secondary" onclick="copyPlayerId()">Copy Player ID</button>${roomCode ? `<div class="profile-id">Room Code: ${escapeHTML(roomCode)}</div>` : ""}<button class="secondary" style="width:100%;margin-top:8px" onclick="matchHistory()">Match History</button></div>` : ""}
+      ${currentUser ? `<div class="navtools"><button class="secondary" onclick="backToHome()">← Back</button><button class="secondary" onclick="toggleProfile()">👤 Profile</button></div><div class="profile-panel" id="profilePanel"><b>My Profile</b><img class="profile-avatar" id="profileAvatar" src="${escapeHTML(profilePhotoData || currentUser.photoURL || "")}" alt="Profile picture"><div class="profile-id">${escapeHTML(playerName)}</div><div class="profile-photo-wrap"><label class="photo-upload-label">📷 Choose photo<input id="profilePhotoInput" type="file" accept="image/*" onchange="uploadProfilePhoto(event)"></label><span class="muted small">JPG / PNG · up to 5 MB</span></div><button class="secondary" style="width:100%" onclick="editName()">Edit Player Name</button><div class="profile-id">Player ID: ${escapeHTML(currentUser.uid)}</div><button class="secondary" onclick="copyPlayerId()">Copy Player ID</button>${roomCode ? `<div class="profile-id">Room Code: ${escapeHTML(roomCode)}</div>` : ""}<button class="secondary" style="width:100%;margin-top:8px" onclick="matchHistory()">Match History</button></div>` : ""}
       <header class="top">
         <div class="logo">MISTRADER</div>
         <div style="font-weight:800;letter-spacing:3px">NUMBER BATTLE</div>
@@ -153,17 +170,25 @@ async function uploadProfilePhoto(event) {
   if (!file.type.startsWith("image/")) { alert("Please choose an image file."); event.target.value = ""; return; }
   if (file.size > 5 * 1024 * 1024) { alert("Image must be 5 MB or smaller."); event.target.value = ""; return; }
   try {
-    const path = "profile-photos/" + currentUser.uid + "/avatar-" + Date.now();
-    const target = storageRef(storage, path);
-    await uploadBytes(target, file, { contentType: file.type });
-    const url = await getDownloadURL(target);
-    await updateProfile(currentUser, { photoURL: url });
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = 160; canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    const scale = Math.max(160 / bitmap.width, 160 / bitmap.height);
+    const w = bitmap.width * scale, h = bitmap.height * scale;
+    ctx.drawImage(bitmap, (160 - w) / 2, (160 - h) / 2, w, h);
+    bitmap.close();
+    const photoData = canvas.toDataURL("image/jpeg", 0.68);
+    await setDoc(doc(db, "users", currentUser.uid), {
+      uid: currentUser.uid, photoDataUrl: photoData, updatedAt: Date.now()
+    }, { merge: true });
+    profilePhotoData = photoData;
     const avatar = document.querySelector("#profileAvatar");
-    if (avatar) { avatar.src = url; avatar.style.display = "block"; }
-    alert("Profile picture updated.");
+    if (avatar) { avatar.src = photoData; avatar.style.display = "block"; }
+    alert("Profile picture saved.");
   } catch (e) {
-    console.error("Profile photo upload failed:", e);
-    alert("Photo upload failed. Firebase Storage must be enabled and its rules must allow signed-in users to write only to their own profile-photos folder. " + e.message);
+    console.error("Profile photo save failed:", e);
+    alert("Photo save failed. Check your internet connection and Firestore security rules. " + e.message);
   } finally { event.target.value = ""; }
 }
 async function toggleProfile() {
@@ -279,7 +304,7 @@ async function saveProfile(name) {
 
 async function getProfile() {
   const snap = await getDoc(doc(db, "users", currentUser.uid));
-  if (snap.exists()) playerName = snap.data().name || "";
+  if (snap.exists()) { playerName = snap.data().name || ""; profilePhotoData = snap.data().photoDataUrl || ""; }
   if (!playerName) playerName = currentUser.displayName || currentUser.email?.split("@")[0] || "Player";
   localStorage.setItem("playerName", playerName);
 }
@@ -355,7 +380,7 @@ function homeScreen() {
         <button class="secondary" onclick="logout()">Logout</button>
       </div>
       ${room && roomCode && room.status !== "finished" ? `<button class="primary" onclick="resumeRoom()">RESUME MATCH</button>` : ""}
-      <button class="primary" onclick="createRoom()">CREATE ROOM</button>
+      <button class="primary" onclick="showRoundPicker()">CREATE ROOM</button>
       <h3 style="margin-top:20px">Join Room</h3>
       <input id="joinCode" maxlength="6" placeholder="Enter 6 character room code">
       <button class="secondary" style="width:100%" onclick="joinRoom()">JOIN ROOM</button>
@@ -377,12 +402,31 @@ async function editName() {
   homeScreen();
 }
 
+function showRoundPicker() {
+  selectedRounds = 5;
+  shell(`
+    <div class="round-picker">
+      <div class="round-picker-head"><div class="round-picker-title">⚔️ Choose your battle</div><span class="pill">1 VS 1</span></div>
+      <p class="round-picker-sub">Select how many rounds each player gets. More rounds mean a longer battle.</p>
+      <div class="round-options">
+        ${[3,4,5,6,7,8,9,10].map(n => `<button class="round-option ${n === selectedRounds ? "active" : ""}" id="roundOption${n}" onclick="selectRounds(${n})"><strong>${n}</strong><span>${n === 1 ? "ROUND" : "ROUNDS"}</span></button>`).join("")}
+      </div>
+      <div class="round-selection-summary"><span>Rounds per player</span><b id="roundSummary">${selectedRounds}</b></div>
+      <div class="round-picker-actions"><button class="secondary" onclick="homeScreen()">CANCEL</button><button class="primary" onclick="createRoom()">CREATE ROOM →</button></div>
+    </div>`);
+}
+function selectRounds(value) {
+  selectedRounds = Math.max(3, Math.min(10, Number(value) || 5));
+  document.querySelectorAll(".round-option").forEach(button => button.classList.remove("active"));
+  document.querySelector("#roundOption" + selectedRounds)?.classList.add("active");
+  const summary = document.querySelector("#roundSummary");
+  if (summary) summary.textContent = selectedRounds;
+}
 async function createRoom() {
   try {
     if (busy) return;
-    const rounds = Number(prompt("Rounds per player? Choose 3 to 10.", "5"));
-    if (!Number.isInteger(rounds) || rounds < 3 || rounds > 10) throw new Error("Choose 3 to 10 rounds.");
-    const data = await api("/api/rooms", "POST", { name: playerName, rounds });
+    busy = true;
+    const data = await api("/api/rooms", "POST", { name: playerName, rounds: selectedRounds });
     roomCode = data.code;
     localStorage.setItem("roomCode", roomCode);
     room = data.room;
@@ -390,6 +434,7 @@ async function createRoom() {
     beginUpdates();
     render();
   } catch (e) { alert(e.message); }
+  finally { busy = false; }
 }
 
 async function joinRoom() {
@@ -755,7 +800,7 @@ async function restoreSession() {
 
 Object.assign(window, {
   login, signup, showLogin, showSignup, logout,
-  homeScreen, editName, createRoom, joinRoom,
+  homeScreen, editName, createRoom, showRoundPicker, selectRounds, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
   copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom
