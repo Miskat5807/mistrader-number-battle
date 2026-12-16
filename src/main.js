@@ -1,32 +1,27 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
 
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
-  setPersistence,
-  browserLocalPersistence
-} from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
-
+  updateProfile
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
   getFirestore,
   doc,
-  getDoc,
   setDoc,
+  getDoc,
   collection,
   getDocs,
   query,
   orderBy,
-  limit,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
-
-
+  limit
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAl8vGCm5o2fPiTETi5wn8_ascnNASMLmg",
+  apiKey: "AIzaSyAl8vGCm5o2fPiTETiwn8_ascnNASMLmg",
   authDomain: "mistrader-number-battle.firebaseapp.com",
   projectId: "mistrader-number-battle",
   storageBucket: "mistrader-number-battle.firebasestorage.app",
@@ -34,1525 +29,527 @@ const firebaseConfig = {
   appId: "1:223044234689:web:df0c03360c22505fd95340"
 };
 
-const API_URL =
-  "https://round-haze-ca07mistrader-auth-game.miskat5807.workers.dev";
+const API_URL = "https://round-haze-ca07mistrader-auth-game.miskat5807.workers.dev";
+const TURN_SECONDS = 30;
+const MAX_NAME = 20;
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
 
-const root = document.getElementById("app");
+const app = document.querySelector("#app");
 
 let currentUser = null;
-let currentRoom = null;
-let currentScreen = "loading";
-
-let displayName = "Player";
+let playerName = "";
+let room = null;
 let roomCode = "";
-let playerId = "";
-
+let timerInterval = null;
+let pollInterval = null;
+let heartbeatInterval = null;
 let busy = false;
-let pollTimer = null;
-let clockTimer = null;
+let soundEnabled = localStorage.getItem("sound") !== "off";
+let historySaved = false;
 
-let errorMessage = "";
-let successMessage = "";
-let chatMessages = [];
-let localAttempts = [];
-
-let selectedRounds = 5;
-
-let soundEnabled = true;
-let audioContext = null;
-let lastSoundSecond = -1;
-
-const $ = id => document.getElementById(id);
-
-// ======================================
-// BASIC HELPERS
-// ======================================
-
-function escapeHTML(value = "") {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[c]);
 }
 
-function showError(message) {
-  errorMessage = message;
-  successMessage = "";
-  render();
+function style() {
+  if (document.querySelector("#mnb-style")) return;
+  const s = document.createElement("style");
+  s.id = "mnb-style";
+  s.textContent = `
+    *{box-sizing:border-box}
+    body{margin:0;background:#080d19;color:#f5f7ff;font-family:Arial,sans-serif}
+    button,input{font:inherit}
+    button{cursor:pointer;border:0;border-radius:11px;padding:13px 16px;font-weight:700}
+    button:disabled{opacity:.5}
+    input{width:100%;padding:13px;border-radius:10px;border:1px solid #34425d;background:#111b2d;color:white;margin:7px 0 13px}
+    .wrap{width:min(100% - 24px,650px);margin:24px auto}
+    .top{text-align:center;margin-bottom:22px}
+    .logo{font-size:29px;font-weight:900;letter-spacing:1px;color:#68e0ff}
+    .sub{color:#9ba9c2;font-size:13px;margin-top:6px}
+    .card{background:#111a2b;border:1px solid #263752;border-radius:17px;padding:19px;margin:13px 0}
+    h2,h3{margin:5px 0 15px}
+    label{display:block;color:#b9c7dc;font-size:13px;margin-top:8px}
+    .primary{background:#16b8dc;color:#06111c;width:100%}
+    .secondary{background:#253650;color:white}
+    .row{display:flex;gap:9px;align-items:center}
+    .row>*{flex:1;min-width:0}
+    .center{text-align:center}
+    .muted{color:#9ba9c2}
+    .green{color:#52e5a2}
+    .code{font-size:29px;letter-spacing:5px;color:#65e3ff;font-weight:900}
+    .player{background:#1b2940;border-radius:12px;padding:12px;margin:8px 0}
+    .pill{display:inline-block;padding:6px 10px;border-radius:20px;background:#243b54;color:#7de7ff;font-size:12px}
+    .timer{font-size:42px;font-weight:900;color:#ffd166;text-align:center}
+    .hint{font-size:22px;font-weight:900;text-align:center;padding:12px}
+    .attempt{display:flex;justify-content:space-between;padding:9px;border-bottom:1px solid #29364c}
+    .chatbox{height:180px;overflow:auto;background:#0a1220;padding:10px;border-radius:10px}
+    .msg{padding:7px 3px;border-bottom:1px solid #1d2a3d;overflow-wrap:anywhere}
+    .tabs{display:flex;gap:8px;margin-bottom:12px}
+    .tabs button{flex:1}
+    .small{font-size:12px}
+    .social{display:block;text-align:center;color:#8adfff;text-decoration:none;margin:18px}
+  `;
+  document.head.appendChild(s);
 }
 
-function showSuccess(message) {
-  successMessage = message;
-  errorMessage = "";
-  render();
+function shell(content) {
+  style();
+  app.innerHTML = `
+    <div class="wrap">
+      <header class="top">
+        <div class="logo">MISTRADER</div>
+        <div style="font-weight:800;letter-spacing:3px">NUMBER BATTLE</div>
+        <div class="sub">CHALLENGE YOUR FRIEND • 1 VS 1</div>
+      </header>
+      ${content}
+      <a class="social" href="https://www.instagram.com/" target="_blank" rel="noopener">Instagram</a>
+    </div>`;
 }
 
-function stopTimers() {
-  if (pollTimer) clearInterval(pollTimer);
-  if (clockTimer) clearInterval(clockTimer);
-
-  pollTimer = null;
-  clockTimer = null;
+function stopUpdates() {
+  clearInterval(pollInterval);
+  clearInterval(heartbeatInterval);
+  clearInterval(timerInterval);
 }
 
-function getToken() {
-  if (!currentUser) {
-    throw new Error("Please login first.");
-  }
-
-  return currentUser.getIdToken();
-}
-
-// ======================================
-// SOUND SYSTEM
-// ======================================
-
-function getAudio() {
-  if (!audioContext) {
-    const AudioClass =
-      window.AudioContext || window.webkitAudioContext;
-
-    if (!AudioClass) return null;
-
-    audioContext = new AudioClass();
-  }
-
-  if (audioContext.state === "suspended") {
-    audioContext.resume();
-  }
-
-  return audioContext;
-}
-
-function playTone(frequency = 700, duration = 0.12) {
+function playTone(frequency = 700, duration = 100) {
   if (!soundEnabled) return;
-
   try {
-    const audio = getAudio();
-    if (!audio) return;
-
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-
-    oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
-
-    gain.gain.setValueAtTime(0.12, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(
-      0.001,
-      audio.currentTime + duration
-    );
-
-    oscillator.connect(gain);
-    gain.connect(audio.destination);
-
-    oscillator.start();
-    oscillator.stop(audio.currentTime + duration);
-  } catch (error) {
-    console.log("Audio:", error.message);
-  }
-}
-
-function playCountingSound(second) {
-  if (!soundEnabled || second === lastSoundSecond) return;
-
-  lastSoundSecond = second;
-
-  if (second <= 5 && second > 0) {
-    playTone(950, 0.16);
-  } else if (second > 0) {
-    playTone(550, 0.08);
-  }
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = frequency;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    gain.gain.value = 0.06;
+    osc.start();
+    osc.stop(ctx.currentTime + duration / 1000);
+    osc.onended = () => ctx.close();
+  } catch {}
 }
 
 function toggleSound() {
   soundEnabled = !soundEnabled;
-
-  if (soundEnabled) {
-    playTone(750, 0.15);
-  }
-
+  localStorage.setItem("sound", soundEnabled ? "on" : "off");
   render();
 }
 
-// ======================================
-// API CONNECTION
-// ======================================
+function soundButton() {
+  return `<button class="secondary" onclick="toggleSound()">${soundEnabled ? "🔊 Sound ON" : "🔇 Sound OFF"}</button>`;
+}
 
 async function api(path, method = "GET", body = null) {
-  const token = await getToken();
-
-  const response = await fetch(API_URL + path, {
+  if (!currentUser) throw new Error("Please login first.");
+  const token = await currentUser.getIdToken();
+  const options = {
     method,
     headers: {
       "Content-Type": "application/json",
       "Authorization": "Bearer " + token
-    },
-    body: body !== null ? JSON.stringify(body) : undefined
-  });
-
-  let data;
-
-  try {
-    data = await response.json();
-  } catch {
-    throw new Error("Invalid server response.");
+    }
+  };
+  if (body !== null) options.body = JSON.stringify(body);
+  const res = await fetch(API_URL + path, options);
+  const data = await res.json();
+  if (!res.ok || data.success === false) {
+    throw new Error(data.message || "Server error");
   }
-
-  if (!response.ok || data.success === false) {
-    throw new Error(data.message || "Server request failed.");
-  }
-
   return data;
 }
 
-// ======================================
-// SAFE ACTION HANDLER
-// ======================================
-
-async function runBusy(action) {
-  if (busy) return;
-
-  busy = true;
-
-  try {
-    await action();
-  } catch (error) {
-    errorMessage = error.message || "Something went wrong.";
-    successMessage = "";
-  } finally {
-    busy = false;
-    render();
-  }
+async function saveProfile(name) {
+  await setDoc(doc(db, "users", currentUser.uid), {
+    uid: currentUser.uid,
+    email: currentUser.email || "",
+    name,
+    updatedAt: Date.now()
+  }, { merge: true });
 }
 
-// ======================================
-// DESIGN AND STYLES
-// ======================================
-
-function addStyles() {
-  if ($("mistrader-style")) return;
-
-  const style = document.createElement("style");
-  style.id = "mistrader-style";
-
-  style.textContent = `
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      background: #080d19;
-      color: #f8fafc;
-      font-family: Arial, sans-serif;
-    }
-
-    button, input, select {
-      font: inherit;
-    }
-
-    button {
-      cursor: pointer;
-    }
-
-    .app-wrap {
-      width: 100%;
-      max-width: 540px;
-      min-height: 100vh;
-      margin: auto;
-      padding: 16px;
-    }
-
-    .brand {
-      text-align: center;
-      padding: 22px 5px;
-    }
-
-    .brand h1 {
-      margin: 0;
-      color: #38bdf8;
-      font-size: 28px;
-      font-weight: 900;
-      letter-spacing: 1px;
-    }
-
-    .brand p {
-      color: #94a3b8;
-      font-size: 13px;
-    }
-
-    .panel {
-      background: #111a2b;
-      border: 1px solid #26364d;
-      border-radius: 17px;
-      padding: 18px;
-      margin-bottom: 15px;
-    }
-
-    .panel h2 {
-      margin-top: 0;
-      font-size: 20px;
-    }
-
-    .field {
-      display: block;
-      width: 100%;
-      padding: 14px;
-      margin: 9px 0;
-      color: white;
-      background: #080f1d;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      outline: none;
-    }
-
-    .field:focus {
-      border-color: #38bdf8;
-    }
-
-    .btn {
-      width: 100%;
-      border: 0;
-      border-radius: 11px;
-      padding: 15px;
-      margin-top: 10px;
-      font-weight: 800;
-      color: #06111e;
-      background: #38bdf8;
-    }
-
-    .btn.secondary {
-      background: #26364d;
-      color: white;
-    }
-
-    .btn.danger {
-      background: #ef4444;
-      color: white;
-    }
-
-    .btn:disabled {
-      opacity: .5;
-      cursor: not-allowed;
-    }
-
-    .message {
-      padding: 12px;
-      border-radius: 10px;
-      margin-bottom: 13px;
-      overflow-wrap: anywhere;
-    }
-
-    .error {
-      background: #451a1a;
-      color: #fecaca;
-    }
-
-    .success {
-      background: #123b2a;
-      color: #bbf7d0;
-    }
-
-    .muted {
-      color: #94a3b8;
-      font-size: 13px;
-    }
-
-    .top-line {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .top-line > * {
-      min-width: 0;
-    }
-
-    .row {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-    }
-
-    .row > * {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .score-box {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 14px;
-      background: #080f1d;
-      border-radius: 12px;
-      margin: 12px 0;
-    }
-
-    .number-display {
-      font-size: 36px;
-      font-weight: 900;
-      text-align: center;
-      padding: 18px;
-      color: #38bdf8;
-      overflow-wrap: anywhere;
-    }
-
-    .round-options {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin: 12px 0;
-    }
-
-    .round-option {
-      padding: 13px 5px;
-      border-radius: 10px;
-      border: 1px solid #334155;
-      background: #080f1d;
-      color: white;
-      font-weight: bold;
-    }
-
-    .round-option.active {
-      background: #38bdf8;
-      color: #06111e;
-      border-color: #38bdf8;
-    }
-
-    .sound-control {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: #080f1d;
-      border-radius: 10px;
-      padding: 12px;
-      margin: 10px 0;
-    }
-
-    .chat-box {
-      height: 220px;
-      overflow-y: auto;
-      background: #080f1d;
-      border-radius: 10px;
-      padding: 12px;
-      margin: 12px 0;
-    }
-
-    .chat-line {
-      margin: 9px 0;
-      overflow-wrap: anywhere;
-      font-size: 13px;
-    }
-
-    .chat-name {
-      color: #38bdf8;
-      font-weight: bold;
-    }
-
-    .attempt-item {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px;
-      margin: 7px 0;
-      background: #080f1d;
-      border-radius: 9px;
-      font-size: 13px;
-    }
-
-    .hint {
-      font-size: 20px;
-      font-weight: bold;
-      text-align: center;
-      padding: 12px;
-      color: #fbbf24;
-    }
-
-    @media(max-width:360px) {
-      .app-wrap {
-        padding: 11px;
-      }
-
-      .brand h1 {
-        font-size: 23px;
-      }
-    }
-  `;
-
-  document.head.appendChild(style);
+async function getProfile() {
+  const snap = await getDoc(doc(db, "users", currentUser.uid));
+  if (snap.exists()) playerName = snap.data().name || "";
+  if (!playerName) playerName = currentUser.displayName || currentUser.email?.split("@")[0] || "Player";
+  localStorage.setItem("playerName", playerName);
+  await saveProfile(playerName);
 }
-
-// ======================================
-// PAGE SHELL
-// ======================================
-
-function shell(content) {
-  root.innerHTML = `
-    <main class="app-wrap">
-
-      <header class="brand">
-        <h1>MISTRADER</h1>
-        <p>NUMBER BATTLE · 1 VS 1</p>
-      </header>
-
-      ${errorMessage
-        ? `<div class="message error">${escapeHTML(errorMessage)}</div>`
-        : ""}
-
-      ${successMessage
-        ? `<div class="message success">${escapeHTML(successMessage)}</div>`
-        : ""}
-
-      ${content}
-
-    </main>
-  `;
-}
-
-function loadingScreen() {
-  shell(`
-    <section class="panel">
-      <h2>Loading Number Battle...</h2>
-      <p class="muted">Please wait.</p>
-    </section>
-  `);
-}
-
-// ======================================
-// LOGIN AND SIGNUP
-// ======================================
 
 function authScreen() {
   shell(`
-    <section class="panel">
-      <h2>Welcome to Number Battle</h2>
-      <p class="muted">
-        Login or create your account.
-      </p>
-
-      <input id="email" class="field"
-        type="email"
-        placeholder="Email address"
-        autocomplete="email">
-
-      <input id="password" class="field"
-        type="password"
-        placeholder="Password"
-        autocomplete="current-password">
-
-      <button class="btn" id="loginBtn">
-        LOGIN
-      </button>
-
-      <button class="btn secondary" id="signupBtn">
-        CREATE ACCOUNT
-      </button>
-    </section>
-  `);
-
-  $("loginBtn").onclick = () => runBusy(async () => {
-    const email = $("email").value.trim();
-    const password = $("password").value;
-
-    if (!email || !password) {
-      throw new Error("Email and password required.");
-    }
-
-    await signInWithEmailAndPassword(auth, email, password);
-
-    errorMessage = "";
-    successMessage = "";
-  });
-
-  $("signupBtn").onclick = () => runBusy(async () => {
-    const email = $("email").value.trim();
-    const password = $("password").value;
-
-    if (!email || !password) {
-      throw new Error("Email and password required.");
-    }
-
-    if (password.length < 6) {
-      throw new Error("Password must be at least 6 characters.");
-    }
-
-    await createUserWithEmailAndPassword(auth, email, password);
-
-    errorMessage = "";
-    successMessage = "";
-  });
+    <div class="card">
+      <h2 class="center">Welcome to Number Battle</h2>
+      <p class="muted center">Login or create your account</p>
+      <div class="tabs">
+        <button class="primary" onclick="showLogin()">Login</button>
+        <button class="secondary" onclick="showSignup()">Create Account</button>
+      </div>
+      <div id="authForm"></div>
+    </div>`);
+  showLogin();
 }
 
-// ======================================
-// PLAYER PROFILE
-// ======================================
+function showLogin() {
+  document.querySelector("#authForm").innerHTML = `
+    <label>Email</label><input id="email" type="email" placeholder="Enter email">
+    <label>Password</label><input id="password" type="password" placeholder="Password">
+    <button class="primary" onclick="login()">LOGIN</button>`;
+}
 
-async function getDisplayName(user) {
+function showSignup() {
+  document.querySelector("#authForm").innerHTML = `
+    <label>Player Name</label><input id="newName" maxlength="20" placeholder="Your game name">
+    <label>Email</label><input id="email" type="email" placeholder="Enter email">
+    <label>Password</label><input id="password" type="password" placeholder="At least 6 characters">
+    <button class="primary" onclick="signup()">CREATE ACCOUNT</button>`;
+}
+
+async function login() {
   try {
-    const userRef = doc(db, "users", user.uid);
-    const snapshot = await getDoc(userRef);
-
-    if (snapshot.exists() && snapshot.data().displayName) {
-      return snapshot.data().displayName;
-    }
-
-    const name = user.email
-      ? user.email.split("@")[0]
-      : "Player";
-
-    await setDoc(userRef, {
-      uid: user.uid,
-      displayName: name,
-      email: user.email || "",
-      createdAt: serverTimestamp()
-    }, { merge: true });
-
-    return name;
-  } catch (error) {
-    return user.email
-      ? user.email.split("@")[0]
-      : "Player";
-  }
+    const email = document.querySelector("#email").value.trim();
+    const password = document.querySelector("#password").value;
+    if (!email || !password) throw new Error("Enter email and password.");
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (e) { alert(e.message); }
 }
 
-// ======================================
-// ROUND SELECTOR
-// ======================================
-
-function roundSelectorHTML() {
-  return `
-    <h2>Select Rounds</h2>
-    <p class="muted">Choose how many rounds to play.</p>
-
-    <div class="round-options">
-      ${[3, 5, 7, 10].map(number => `
-        <button type="button"
-          class="round-option ${selectedRounds === number ? "active" : ""}"
-          data-round="${number}">
-          ${number}
-        </button>
-      `).join("")}
-    </div>
-  `;
+async function signup() {
+  try {
+    const name = document.querySelector("#newName").value.trim();
+    const email = document.querySelector("#email").value.trim();
+    const password = document.querySelector("#password").value;
+    if (!name || name.length > MAX_NAME) throw new Error("Enter a player name up to 20 characters.");
+    if (!email || password.length < 6) throw new Error("Enter a valid email and password of at least 6 characters.");
+    const result = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(result.user, { displayName: name });
+    currentUser = result.user;
+    playerName = name;
+    await saveProfile(name);
+    homeScreen();
+  } catch (e) { alert(e.message); }
 }
 
-// ======================================
-// LOBBY
-// ======================================
+async function logout() {
+  stopUpdates();
+  room = null;
+  roomCode = "";
+  localStorage.removeItem("roomCode");
+  await signOut(auth);
+}
 
-function dashboardScreen() {
+function homeScreen() {
+  stopUpdates();
   shell(`
-    <section class="panel">
-      <div class="top-line">
-        <div>
-          <h2>Game Lobby</h2>
-          <p class="muted">
-            Welcome, ${escapeHTML(displayName)}
-          </p>
-        </div>
-
-        <button class="btn secondary"
-          id="logoutBtn"
-          style="width:auto;margin:0">
-          Logout
-        </button>
+    <div class="card">
+      <div class="row">
+        <div><h2>Hi, ${escapeHTML(playerName)}</h2><div class="muted small">${escapeHTML(currentUser?.email)}</div></div>
+        <button class="secondary" onclick="logout()">Logout</button>
       </div>
-    </section>
-
-    <section class="panel">
-      <h2>Your Player Name</h2>
-
-      <input id="playerNameInput"
-        class="field"
-        maxlength="20"
-        value="${escapeHTML(displayName)}"
-        placeholder="Enter your game name">
-
-      <button class="btn" id="saveNameBtn">
-        SAVE PLAYER NAME
-      </button>
-    </section>
-
-    <section class="panel">
-      ${roundSelectorHTML()}
-
-      <button class="btn" id="createRoomBtn">
-        CREATE ROOM
-      </button>
-    </section>
-
-    <section class="panel">
-      <h2>Join a Room</h2>
-
-      <input id="joinCode"
-        class="field"
-        maxlength="12"
-        placeholder="Enter room code">
-
-      <button class="btn secondary" id="joinRoomBtn">
-        JOIN ROOM
-      </button>
-    </section>
-
-    <section class="panel">
-      <h2>Game Settings</h2>
-
-      <div class="sound-control">
-        <span>Counting and Timer Sound</span>
-        <button class="btn ${soundEnabled ? "" : "secondary"}"
-          id="soundBtn"
-          style="width:auto;margin:0">
-          ${soundEnabled ? "ON" : "OFF"}
-        </button>
+      <button class="primary" onclick="createRoom()">CREATE ROOM</button>
+      <h3 style="margin-top:20px">Join Room</h3>
+      <input id="joinCode" maxlength="6" placeholder="Enter 6 character room code">
+      <button class="secondary" style="width:100%" onclick="joinRoom()">JOIN ROOM</button>
+      <div class="row" style="margin-top:12px">
+        <button class="secondary" onclick="matchHistory()">Match History</button>
+        <button class="secondary" onclick="editName()">Edit Name</button>
       </div>
-
-      <p class="muted">
-        Sound plays during the game countdown.
-      </p>
-    </section>
-
-    <section class="panel">
-      <h2>Your Account</h2>
-      <p class="muted">
-        ${escapeHTML(currentUser.email || "")}
-      </p>
-
-      <button class="btn secondary" id="historyBtn">
-        MATCH HISTORY
-      </button>
-    </section>
-  `);
-
-  document.querySelectorAll("[data-round]").forEach(button => {
-    button.onclick = () => {
-      selectedRounds = Number(button.dataset.round);
-      render();
-    };
-  });
-
-  $("soundBtn").onclick = toggleSound;
-
-  $("saveNameBtn").onclick = () => runBusy(async () => {
-    const newName = $("playerNameInput").value.trim();
-
-    if (!newName) {
-      throw new Error("Player name required.");
-    }
-
-    if (newName.length > 20) {
-      throw new Error("Maximum 20 characters.");
-    }
-
-    await setDoc(doc(db, "users", currentUser.uid), {
-      uid: currentUser.uid,
-      displayName: newName
-    }, { merge: true });
-
-    displayName = newName;
-    successMessage = "Player name saved!";
-    errorMessage = "";
-  });
-
-  $("logoutBtn").onclick = () => runBusy(async () => {
-    stopTimers();
-    await signOut(auth);
-  });
-
-  $("createRoomBtn").onclick = () => runBusy(async () => {
-    const result = await api("/api/rooms", "POST", {
-      name: displayName,
-      rounds: selectedRounds
-    });
-
-    currentRoom = result.room;
-    roomCode = currentRoom.code;
-    playerId = result.playerId || "";
-
-    chatMessages = [];
-    localAttempts = [];
-
-    currentScreen = "room";
-    render();
-  });
-
-  $("joinRoomBtn").onclick = () => runBusy(async () => {
-    const code = $("joinCode").value.trim().toUpperCase();
-
-    if (!code) {
-      throw new Error("Enter room code.");
-    }
-
-    const result = await api(
-      `/api/rooms/${encodeURIComponent(code)}/join`,
-      "POST",
-      { name: displayName }
-    );
-
-    currentRoom = result.room;
-    roomCode = currentRoom.code;
-    playerId = result.playerId || "";
-
-    chatMessages = [];
-    localAttempts = [];
-
-    currentScreen = "room";
-    render();
-  });
-
-  $("historyBtn").onclick = () => {
-    currentScreen = "history";
-    render();
-  };
+      <div style="margin-top:12px">${soundButton()}</div>
+    </div>`);
 }
 
-// ======================================
-// ROOM HELPERS
-// ======================================
-
-function getPlayers() {
-  return currentRoom?.players || [];
+async function editName() {
+  const name = prompt("Enter player name:", playerName);
+  if (!name?.trim()) return;
+  if (name.trim().length > MAX_NAME) return alert("Maximum 20 characters.");
+  playerName = name.trim();
+  await updateProfile(currentUser, { displayName: playerName });
+  await saveProfile(playerName);
+  homeScreen();
 }
 
-function getMyPlayer() {
-  return getPlayers().find(player =>
-    player.uid === currentUser?.uid
-  );
+async function createRoom() {
+  try {
+    if (busy) return;
+    const rounds = Number(prompt("Rounds per player? Choose 3 to 10.", "5"));
+    if (!Number.isInteger(rounds) || rounds < 3 || rounds > 10) throw new Error("Choose 3 to 10 rounds.");
+    const data = await api("/api/rooms", "POST", { name: playerName, rounds });
+    roomCode = data.code;
+    localStorage.setItem("roomCode", roomCode);
+    room = data.room;
+    historySaved = false;
+    beginUpdates();
+    render();
+  } catch (e) { alert(e.message); }
+}
+
+async function joinRoom() {
+  try {
+    const code = document.querySelector("#joinCode").value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error("Enter a valid 6 character room code.");
+    const data = await api(`/api/rooms/${code}/join`, "POST", { name: playerName });
+    roomCode = code;
+    localStorage.setItem("roomCode", roomCode);
+    room = data.room;
+    historySaved = false;
+    beginUpdates();
+    render();
+  } catch (e) { alert(e.message); }
+}
+
+function getMe() {
+  return room?.players?.find(p => p.uid === currentUser.uid);
 }
 
 function getOpponent() {
-  return getPlayers().find(player =>
-    player.uid !== currentUser?.uid
-  );
+  return room?.players?.find(p => p.uid !== currentUser.uid);
 }
 
-function isCreator() {
-  return currentRoom?.creatorUid === currentUser?.uid;
-}
-
-function getRound() {
-  return currentRoom?.round || 1;
-}
-
-function getTotalRounds() {
-  return currentRoom?.totalRounds ||
-    currentRoom?.rounds ||
-    selectedRounds;
-}
-
-// ======================================
-// ROOM SCREEN
-// ======================================
-
-function roomScreen() {
-  const players = getPlayers();
-
-  shell(`
-    <section class="panel">
-      <h2>Waiting Room</h2>
-      <p class="muted">Share this code with your friend.</p>
-
-      <div class="number-display">
-        ${escapeHTML(roomCode)}
-      </div>
-
-      <button class="btn secondary" id="copyCodeBtn">
-        COPY ROOM CODE
-      </button>
-
-      <div class="score-box">
-        <div>
-          <strong>Player 1</strong>
-          <p class="muted">
-            ${escapeHTML(players[0]?.name || "Waiting...")}
-          </p>
-        </div>
-
-        <div>
-          <strong>Player 2</strong>
-          <p class="muted">
-            ${escapeHTML(players[1]?.name || "Waiting...")}
-          </p>
-        </div>
-      </div>
-
-      <p class="muted">
-        Selected rounds: ${getTotalRounds()}
-      </p>
-
-      <p class="muted">
-        ${players.length >= 2
-          ? "Both players connected!"
-          : "Waiting for opponent..."}
-      </p>
-
-      ${isCreator() ? `
-        <button class="btn" id="startGameBtn"
-          ${players.length < 2 ? "disabled" : ""}>
-          START GAME
-        </button>
-      ` : ""}
-
-      <button class="btn secondary" id="backLobbyBtn">
-        BACK TO LOBBY
-      </button>
-    </section>
-  `);
-
-  $("copyCodeBtn").onclick = async () => {
+function beginUpdates() {
+  stopUpdates();
+  refreshRoom();
+  pollInterval = setInterval(refreshRoom, 1800);
+  heartbeatInterval = setInterval(async () => {
     try {
-      await navigator.clipboard.writeText(roomCode);
-      successMessage = "Room code copied!";
-      errorMessage = "";
-      render();
-    } catch {
-      showError("Copy failed. Copy the room code manually.");
-    }
-  };
-
-  $("backLobbyBtn").onclick = () => runBusy(async () => {
-    stopTimers();
-    currentRoom = null;
-    roomCode = "";
-    playerId = "";
-    currentScreen = "dashboard";
-  });
-
-  const start = $("startGameBtn");
-
-  if (start) {
-    start.onclick = () => runBusy(async () => {
-      const result = await api(
-        `/api/rooms/${encodeURIComponent(roomCode)}/start`,
-        "POST",
-        {}
-      );
-
-      currentRoom = result.room;
-      currentScreen = "game";
-      chatMessages = [];
-      localAttempts = [];
-    });
-  }
+      const data = await api(`/api/rooms/${roomCode}/heartbeat`, "POST", {});
+      room = data.room;
+    } catch {}
+  }, 15000);
 }
-
-// ======================================
-// ATTEMPT HISTORY
-// ======================================
-
-function getAttempts() {
-  const attempts = currentRoom?.attempts;
-
-  if (Array.isArray(attempts)) {
-    return attempts;
-  }
-
-  return localAttempts;
-}
-
-function attemptsHTML() {
-  const attempts = getAttempts();
-
-  if (!attempts.length) {
-    return `<p class="muted">No guesses yet.</p>`;
-  }
-
-  return attempts.map((item, index) => {
-    const number = item.guess ?? item.number ?? "?";
-    const hint = item.hint || item.result || "Attempt";
-
-    return `
-      <div class="attempt-item">
-        <span>Attempt ${index + 1}: ${escapeHTML(number)}</span>
-        <strong>${escapeHTML(hint)}</strong>
-      </div>
-    `;
-  }).join("");
-}
-
-// ======================================
-// GAME SCREEN
-// ======================================
-
-function gameScreen() {
-  const players = getPlayers();
-  const me = getMyPlayer();
-  const opponent = getOpponent();
-
-  const round = getRound();
-  const totalRounds = getTotalRounds();
-
-  const status = currentRoom?.status || "playing";
-
-  const myTurn = currentRoom?.setterUid === currentUser.uid;
-  const isGuessTurn = currentRoom?.guesserUid === currentUser.uid;
-
-  const myScore = Number(me?.score || 0);
-  const opponentScore = Number(opponent?.score || 0);
-
-  const completed = status === "finished";
-
-  let actionHTML = "";
-
-  if (completed) {
-    actionHTML = `
-      <h2>Match Finished!</h2>
-      <div class="number-display">
-        ${myScore > opponentScore
-          ? "YOU WON!"
-          : myScore < opponentScore
-            ? "YOU LOST"
-            : "DRAW"}
-      </div>
-    `;
-  } else if (myTurn) {
-    actionHTML = `
-      <h2>Choose Your Secret Number</h2>
-      <p class="muted">
-        Choose a secret number between 1 and 100.
-        Your opponent cannot see it.
-      </p>
-
-      <input id="secretNumber"
-        class="field"
-        type="number"
-        min="1"
-        max="100"
-        placeholder="Secret number">
-
-      <button class="btn" id="lockNumberBtn">
-        LOCK MY NUMBER
-      </button>
-    `;
-  } else if (isGuessTurn) {
-    actionHTML = `
-      <h2>Guess the Number</h2>
-
-      <p class="muted">
-        Find the secret number between 1 and 100.
-      </p>
-
-      <input id="guessNumber"
-        class="field"
-        type="number"
-        min="1"
-        max="100"
-        placeholder="Enter your guess">
-
-      <button class="btn" id="guessBtn">
-        SUBMIT GUESS
-      </button>
-
-      <div class="hint" id="hint">
-        ${escapeHTML(currentRoom?.hint || "Make your guess")}
-      </div>
-    `;
-  } else {
-    actionHTML = `
-      <h2>Opponent's Turn</h2>
-      <p class="muted">
-        Wait for the opponent to complete their move.
-      </p>
-    `;
-  }
-
-  shell(`
-    <section class="panel">
-      <div class="top-line">
-        <h2>NUMBER BATTLE</h2>
-        <strong id="roundTimer">--</strong>
-      </div>
-
-      <p class="muted">
-        Round ${round} of ${totalRounds}
-      </p>
-
-      <div class="score-box">
-        <div>
-          <strong>You</strong>
-          <div>${myScore} points</div>
-        </div>
-
-        <div>
-          <strong>${escapeHTML(opponent?.name || "Opponent")}</strong>
-          <div>${opponentScore} points</div>
-        </div>
-      </div>
-
-      ${currentRoom?.lastResult
-        ? `<div class="message success">
-             ${escapeHTML(currentRoom.lastResult)}
-           </div>`
-        : ""}
-
-      ${actionHTML}
-
-      <h2>Attempt History</h2>
-      <div id="attemptHistory">
-        ${attemptsHTML()}
-      </div>
-
-      ${completed && isCreator() ? `
-        <button class="btn" id="nextRound">
-          SHOW FINAL RESULT
-        </button>
-      ` : ""}
-
-      <button class="btn secondary" id="leaveGameBtn">
-        BACK TO LOBBY
-      </button>
-    </section>
-
-    <section class="panel">
-      <h2>Game Sound</h2>
-
-      <div class="sound-control">
-        <span>Counting and Timer Sound</span>
-        <button class="btn ${soundEnabled ? "" : "secondary"}"
-          id="gameSoundBtn"
-          style="width:auto;margin:0">
-          ${soundEnabled ? "ON" : "OFF"}
-        </button>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>Live Game Chat</h2>
-
-      <div class="chat-box" id="chatBox">
-        ${chatMessages.map(message => `
-          <div class="chat-line">
-            <span class="chat-name">
-              ${escapeHTML(message.name || "Player")}:
-            </span>
-            ${escapeHTML(message.message || "")}
-          </div>
-        `).join("")}
-      </div>
-
-      <div class="row">
-        <input id="chatInput"
-          class="field"
-          maxlength="250"
-          placeholder="Write a message...">
-
-        <button class="btn" id="sendChatBtn"
-          style="margin:8px 0">
-          SEND
-        </button>
-      </div>
-    </section>
-  `);
-
-  $("gameSoundBtn").onclick = toggleSound;
-
-  const lockButton = $("lockNumberBtn");
-
-  if (lockButton) {
-    lockButton.onclick = () => runBusy(async () => {
-      const number = Number($("secretNumber").value);
-
-      if (!Number.isInteger(number) || number < 1 || number > 100) {
-        throw new Error("Choose a number from 1 to 100.");
-      }
-
-      const result = await api(
-        `/api/rooms/${encodeURIComponent(roomCode)}/lock`,
-        "POST",
-        { number }
-      );
-
-      currentRoom = result.room;
-    });
-  }
-
-  const guessButton = $("guessBtn");
-
-  if (guessButton) {
-    guessButton.onclick = () => runBusy(async () => {
-      const number = Number($("guessNumber").value);
-
-      if (!Number.isInteger(number) || number < 1 || number > 100) {
-        throw new Error("Enter a number from 1 to 100.");
-      }
-
-      const result = await api(
-        `/api/rooms/${encodeURIComponent(roomCode)}/guess`,
-        "POST",
-        { guess: number }
-      );
-
-      currentRoom = result.room;
-
-      localAttempts.push({
-        guess: number,
-        hint: result.room?.hint || "Submitted"
-      });
-    });
-  }
-
-  const next = $("nextRound");
-
-  if (next) {
-    next.onclick = () => runBusy(async () => {
-      const result = await api(
-        `/api/rooms/${encodeURIComponent(roomCode)}/next`,
-        "POST",
-        {}
-      );
-
-      currentRoom = result.room;
-      localAttempts = [];
-    });
-  }
-
-  $("leaveGameBtn").onclick = () => runBusy(async () => {
-    stopTimers();
-    currentRoom = null;
-    roomCode = "";
-    playerId = "";
-    currentScreen = "dashboard";
-  });
-
-  $("sendChatBtn").onclick = sendChat;
-
-  $("chatInput").onkeydown = event => {
-    if (event.key === "Enter") sendChat();
-  };
-
-  const chatBox = $("chatBox");
-
-  if (chatBox) {
-    chatBox.scrollTop = chatBox.scrollHeight;
-  }
-}
-
-// ======================================
-// CHAT
-// ======================================
-
-async function sendChat() {
-  if (busy) return;
-
-  const input = $("chatInput");
-  if (!input) return;
-
-  const message = input.value.trim();
-
-  if (!message) return;
-
-  input.value = "";
-
-  try {
-    const result = await api(
-      `/api/rooms/${encodeURIComponent(roomCode)}/chat`,
-      "POST",
-      { message }
-    );
-
-    if (result.messages) {
-      chatMessages = result.messages;
-    }
-
-    if (result.room) {
-      currentRoom = result.room;
-    }
-
-    render();
-  } catch (error) {
-    showError(error.message);
-  }
-}
-
-// ======================================
-// ROOM REFRESH AND TIMER
-// ======================================
 
 async function refreshRoom() {
   if (!roomCode || !currentUser) return;
-
   try {
-    const result = await api(
-      `/api/rooms/${encodeURIComponent(roomCode)}`
-    );
-
-    if (result.room) {
-      const previousStatus = currentRoom?.status;
-      currentRoom = result.room;
-
-      if (
-        previousStatus !== currentRoom.status ||
-        currentScreen === "room"
-      ) {
-        render();
-      }
+    const data = await api(`/api/rooms/${roomCode}`);
+    room = data.room;
+    if (room.status === "finished") await saveMatchHistory();
+    render();
+  } catch (e) {
+    if (e.message.includes("not a player")) {
+      stopUpdates();
+      alert(e.message);
+      roomCode = "";
+      localStorage.removeItem("roomCode");
+      homeScreen();
     }
-  } catch (error) {
-    console.log("Room refresh:", error.message);
   }
 }
 
-function startTimers() {
-  stopTimers();
-  lastSoundSecond = -1;
-
-  pollTimer = setInterval(async () => {
-    if (busy || !roomCode || !currentUser) return;
-
-    await refreshRoom();
-  }, 1800);
-
-  clockTimer = setInterval(() => {
-    const timer = $("roundTimer");
-
-    if (!timer || !currentRoom) return;
-
-    const deadline =
-      currentRoom.deadline ||
-      currentRoom.endsAt;
-
-    if (!deadline) {
-      timer.textContent = "--";
-      return;
-    }
-
-    const remaining = Math.max(
-      0,
-      Math.ceil(
-        (new Date(deadline).getTime() - Date.now()) / 1000
-      )
-    );
-
-    timer.textContent = remaining + "s";
-
-    if (remaining !== lastSoundSecond) {
-      playCountingSound(remaining);
-    }
-
-    if (remaining === 0) {
-      timer.textContent = "TIME UP";
-    }
-  }, 500);
+async function action(route, body = {}) {
+  if (busy) return;
+  busy = true;
+  try {
+    const data = await api(`/api/rooms/${roomCode}/${route}`, "POST", body);
+    room = data.room;
+    if (room.status === "finished") await saveMatchHistory();
+    render();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    busy = false;
+  }
 }
 
-// ======================================
-// MATCH HISTORY
-// ======================================
+function startMatch() { action("start"); }
+
+function lockNumber() {
+  const number = Number(document.querySelector("#secretNumber").value);
+  if (!Number.isInteger(number) || number < 1 || number > 100) return alert("Choose a number from 1 to 100.");
+  action("lock", { number });
+}
+
+function makeGuess() {
+  const number = Number(document.querySelector("#guessNumber").value);
+  if (!Number.isInteger(number) || number < 1 || number > 100) return alert("Guess from 1 to 100.");
+  action("guess", { number });
+}
+
+function sendChat() {
+  const input = document.querySelector("#chatInput");
+  const message = input.value.trim();
+  if (!message) return;
+  if (message.length > 300) return alert("Maximum 300 characters.");
+  input.value = "";
+  action("chat", { message });
+}
 
 async function saveMatchHistory() {
-  if (!currentRoom || !currentUser) return;
-
-  if (currentRoom.status !== "finished") return;
-
-  const matchId = String(currentRoom.code || roomCode);
-
-  if (!matchId) return;
-
-  const recordRef = doc(
-    db,
-    "users",
-    currentUser.uid,
-    "matches",
-    matchId
-  );
-
-  const existing = await getDoc(recordRef);
-
-  if (existing.exists()) return;
-
-  const opponent = getOpponent();
-
-  const myScore = Number(getMyPlayer()?.score || 0);
-  const opponentScore = Number(opponent?.score || 0);
-
-  const result = myScore > opponentScore
-    ? "Won"
-    : myScore < opponentScore
-      ? "Lost"
-      : "Draw";
-
-  await setDoc(recordRef, {
-    uid: currentUser.uid,
-    opponent: opponent?.name || "Opponent",
-    score: myScore,
-    opponentScore,
-    result,
-    roomCode: matchId,
-    createdAt: serverTimestamp()
-  });
+  if (historySaved || !room || room.status !== "finished") return;
+  historySaved = true;
+  try {
+    const me = getMe();
+    const result = room.finalResult || {};
+    const record = {
+      uid: currentUser.uid,
+      roomCode,
+      playerName: me?.name || playerName,
+      opponent: getOpponent()?.name || "Opponent",
+      winnerId: result.winnerId || null,
+      isWinner: result.winnerId === me?.id,
+      isDraw: !!result.isDraw,
+      myAttempts: result.totals?.find(x => x.uid === currentUser.uid)?.attempts || 0,
+      rounds: room.history || [],
+      totalRounds: room.totalRounds || 0,
+      endReason: result.endReason || "COMPLETED",
+      completedAt: Date.now()
+    };
+    await setDoc(doc(db, "users", currentUser.uid, "matches", roomCode), record);
+  } catch (e) {
+    historySaved = false;
+    console.error("History save failed:", e);
+  }
 }
 
-async function historyScreen() {
-  shell(`
-    <section class="panel">
-      <h2>Match History</h2>
-      <p class="muted">Your recent matches.</p>
-
-      <div id="historyList">Loading...</div>
-
-      <button class="btn secondary" id="historyBackBtn">
-        BACK TO LOBBY
-      </button>
-    </section>
-  `);
-
-  $("historyBackBtn").onclick = () => {
-    currentScreen = "dashboard";
-    render();
-  };
-
+async function matchHistory() {
   try {
-    const historyRef = collection(
-      db,
-      "users",
-      currentUser.uid,
-      "matches"
+    const q = query(
+      collection(db, "users", currentUser.uid, "matches"),
+      orderBy("completedAt", "desc"),
+      limit(30)
     );
+    const snap = await getDocs(q);
+    const items = snap.docs.map(d => d.data());
+    shell(`
+      <div class="card">
+        <button class="secondary" onclick="homeScreen()">← Back</button>
+        <h2>Match History</h2>
+        ${items.length ? items.map(m => `
+          <div class="player">
+            <div class="row"><b>${escapeHTML(m.roomCode)}</b><span class="${m.isWinner ? "green" : "muted"}">${m.isWinner ? "WIN" : m.isDraw ? "DRAW" : "FINISHED"}</span></div>
+            <div class="muted small">Opponent: ${escapeHTML(m.opponent)}</div>
+            <div class="small">Attempts: ${Number(m.myAttempts || 0)}</div>
+            <div class="muted small">${new Date(m.completedAt).toLocaleString()}</div>
+          </div>`).join("") : `<p class="muted center">No completed matches yet.</p>`}
+      </div>`);
+  } catch (e) { alert(e.message); }
+}
 
-    const historyQuery = query(
-      historyRef,
-      orderBy("createdAt", "desc"),
-      limit(20)
-    );
+function lobbyScreen() {
+  const me = getMe();
+  const creator = me?.id === room.creatorId;
+  shell(`
+    <div class="card center">
+      <h2>Room Lobby</h2>
+      <div class="muted">Share this code with your opponent</div>
+      <div class="code">${escapeHTML(room.code)}</div>
+      <button class="secondary" onclick="copyRoomCode()">Copy Code</button>
+      <h3 style="margin-top:22px">Players</h3>
+      ${room.players.map(p => `
+        <div class="player">${escapeHTML(p.name)}
+          ${p.id === room.creatorId ? '<span class="pill">CREATOR</span>' : ""}
+          ${p.uid === currentUser.uid ? '<span class="pill">YOU</span>' : ""}
+        </div>`).join("")}
+      ${room.players.length < 2 ? `<p class="muted">Waiting for second player...</p>` :
+        creator ? `<button class="primary" onclick="startMatch()">START MATCH</button>` :
+        `<p class="muted">Waiting for creator to start.</p>`}
+      <p class="muted small">Total rounds: ${room.totalRounds}</p>
+      ${soundButton()}
+    </div>`);
+}
 
-    const snapshot = await getDocs(historyQuery);
-    const list = $("historyList");
+function copyRoomCode() {
+  navigator.clipboard?.writeText(room.code).then(() => alert("Room code copied."));
+}
 
-    if (!list) return;
+function timerValue() {
+  const deadline = room?.game?.deadline;
+  if (!deadline) return TURN_SECONDS;
+  return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+}
 
-    if (snapshot.empty) {
-      list.textContent = "No matches played yet.";
+function attemptList() {
+  return (room.game?.attempts || []).slice().reverse().map(a => `
+    <div class="attempt">
+      <b>${a.number === null ? "No guess" : a.number}</b>
+      <span>${escapeHTML(a.result)}</span>
+    </div>`).join("") || `<p class="muted center">No attempts yet.</p>`;
+}
+
+function chatHTML() {
+  return (room.chat || []).map(m => `
+    <div class="msg"><b>${escapeHTML(m.name)}:</b> ${escapeHTML(m.message)}</div>
+  `).join("");
+}
+
+function gameScreen() {
+  const g = room.game;
+  const me = getMe();
+  const setter = me?.id === g.setterId;
+  const guesser = me?.id === g.guesserId;
+  const opponent = getOpponent();
+  const remaining = timerValue();
+
+  let playArea = "";
+  if (g.completed) {
+    playArea = `
+      <div class="hint green">ROUND COMPLETED</div>
+      <p class="center">Secret number: <b>${g.secretNumber ?? "Hidden"}</b></p>
+      <p class="center">${escapeHTML(g.result || "")}</p>
+      ${me.id === room.creatorId ?
+        `<button class="primary" onclick="action('next-round')">${room.currentRound >= room.totalRounds ? "FINISH MATCH" : "NEXT ROUND"}</button>` :
+        `<p class="muted center">Waiting for next round...</p>`}`;
+  } else if (setter) {
+    playArea = g.secretLocked ?
+      `<div class="hint green">NUMBER LOCKED</div><p class="center">Your opponent is guessing.</p><p class="muted center">Secret number: ${g.secretNumber}</p>` :
+      `<h3 class="center">Choose Your Secret Number</h3><input id="secretNumber" type="number" min="1" max="100" placeholder="1 to 100"><button class="primary" onclick="lockNumber()">LOCK NUMBER</button>`;
+  } else if (guesser) {
+    playArea = g.secretLocked ?
+      `<div class="timer" id="timer">${remaining}</div><div class="hint">GUESS THE NUMBER</div><p class="muted center">Range: 1 to 100</p><input id="guessNumber" type="number" min="1" max="100" placeholder="Your guess"><button class="primary" onclick="makeGuess()">SUBMIT GUESS</button>` :
+      `<p class="muted center">Waiting for opponent to lock a number...</p>`;
+  }
+
+  shell(`
+    <div class="card">
+      <div class="row"><span class="pill">ROUND ${room.currentRound} / ${room.totalRounds}</span>${soundButton()}</div>
+      <div class="row">
+        <div class="player"><b>${escapeHTML(me.name)}</b><div class="small muted">YOU</div></div>
+        <div class="player"><b>${escapeHTML(opponent?.name || "Opponent")}</b><div class="small muted">OPPONENT</div></div>
+      </div>
+      <h3 class="center">${setter ? "You set the number" : "You guess the number"}</h3>
+      ${playArea}
+    </div>
+    <div class="card"><h3>Attempt History</h3>${attemptList()}</div>
+    <div class="card">
+      <h3>Live Chat</h3>
+      <div class="chatbox" id="chatBox">${chatHTML()}</div>
+      <div class="row" style="margin-top:10px">
+        <input id="chatInput" maxlength="300" placeholder="Write a message..." onkeydown="if(event.key==='Enter')sendChat()">
+        <button class="primary" onclick="sendChat()">Send</button>
+      </div>
+    </div>`);
+
+  const box = document.querySelector("#chatBox");
+  if (box) box.scrollTop = box.scrollHeight;
+  if (guesser && !g.completed && g.secretLocked) startTimer();
+}
+
+function startTimer() {
+  clearInterval(timerInterval);
+  let previous = -1;
+  timerInterval = setInterval(() => {
+    if (!room?.game || room.game.completed) {
+      clearInterval(timerInterval);
       return;
     }
-
-    list.innerHTML = snapshot.docs.map(item => {
-      const match = item.data();
-
-      return `
-        <div class="score-box">
-          <div>
-            <strong>${escapeHTML(match.result || "Match")}</strong>
-            <p class="muted">
-              ${escapeHTML(match.opponent || "Opponent")}
-            </p>
-          </div>
-          <strong>${Number(match.score || 0)}</strong>
-        </div>
-      `;
-    }).join("");
-
-  } catch (error) {
-    const list = $("historyList");
-
-    if (list) {
-      list.textContent = "Could not load match history.";
-    }
-  }
+    const value = timerValue();
+    const el = document.querySelector("#timer");
+    if (el) el.textContent = value;
+    if (value !== previous && value <= 5 && value > 0) playTone(850, 90);
+    previous = value;
+  }, 250);
 }
 
-// ======================================
-// MAIN RENDER
-// ======================================
+function summaryScreen() {
+  const result = room.finalResult || {};
+  const totals = result.totals || [];
+  const me = getMe();
+  const winner = room.players.find(p => p.id === result.winnerId);
+  const isWinner = result.winnerId === me?.id;
 
-function render() {
-  if (!root) return;
-
-  if (!currentUser) {
-    stopTimers();
-    authScreen();
-    return;
-  }
-
-  if (currentScreen === "loading") {
-    loadingScreen();
-    return;
-  }
-
-  if (currentScreen === "dashboard") {
-    dashboardScreen();
-    return;
-  }
-
-  if (currentScreen === "room") {
-    roomScreen();
-    startTimers();
-    return;
-  }
-
-  if (currentScreen === "game") {
-    gameScreen();
-    startTimers();
-
-    if (currentRoom?.status === "finished") {
-      saveMatchHistory().catch(console.error);
-    }
-
-    return;
-  }
-
-  if (currentScreen === "history") {
-    historyScreen();
-    return;
-  }
-
-  dashboardScreen();
-}
-
-// ======================================
-// AUTH SESSION
-// ======================================
-
-async function restoreSession(user) {
-  currentUser = user;
-
-  if (!user) {
-    currentScreen = "auth";
-    render();
-    return;
-  }
-
-  displayName = await getDisplayName(user);
-
-  currentScreen = "dashboard";
-  errorMessage = "";
-  successMessage = "";
-
-  render();
-}
-
-// ======================================
-// INITIALIZE GAME
-// ======================================
-
-async function initialize() {
-  addStyles();
-  loadingScreen();
-
-  try {
-    await setPersistence(auth, browserLocalPersistence);
-  } catch (error) {
-    console.log("Persistence warning:", error.message);
-  }
-
-  onAuthStateChanged(auth, async user => {
-    try {
-      await restoreSession(user);
-    } catch (error) {
-      errorMessage = error.message;
-      currentScreen = "auth";
-      render();
-    }
-  });
-}
-
-initialize();
+  shell(`
+    <div class="card center">
+      <div style="font-size:42px">${result.isDraw ? "🤝" : isWinner 
