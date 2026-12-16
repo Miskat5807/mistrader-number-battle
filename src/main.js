@@ -128,7 +128,7 @@ function shell(content) {
   const activeValue = activeId ? active.value : null;
   app.innerHTML = `
     <div class="wrap">
-      ${currentUser ? `<div class="navtools"><button class="secondary" onclick="backToHome()">← Back</button><button class="secondary" onclick="toggleProfile()">👤 Profile</button></div><div class="profile-panel" id="profilePanel"><b>${escapeHTML(playerName)}</b><div class="profile-id">Player ID: ${escapeHTML(currentUser.uid)}</div><button class="secondary" onclick="copyPlayerId()">Copy Player ID</button>${roomCode ? `<div class="profile-id">Room Code: ${escapeHTML(roomCode)}</div>` : ""}<button class="secondary" style="width:100%;margin-top:8px" onclick="matchHistory()">Match History</button></div>` : ""}
+      ${currentUser ? `<div class="navtools"><button class="secondary" onclick="backToHome()">← Back</button><button class="secondary" onclick="toggleProfile()">👤 Profile</button></div><div class="profile-panel" id="profilePanel"><b>My Profile</b><img class="profile-avatar" id="profileAvatar" src="${escapeHTML(currentUser.photoURL || "")}" alt="Profile picture"><div class="profile-id">${escapeHTML(playerName)}</div><label for="profilePhotoInput">Choose your profile picture</label><input id="profilePhotoInput" type="file" accept="image/*" onchange="uploadProfilePhoto(event)"><button class="secondary" style="width:100%" onclick="editName()">Edit Player Name</button><div class="profile-id">Player ID: ${escapeHTML(currentUser.uid)}</div><button class="secondary" onclick="copyPlayerId()">Copy Player ID</button>${roomCode ? `<div class="profile-id">Room Code: ${escapeHTML(roomCode)}</div>` : ""}<button class="secondary" style="width:100%;margin-top:8px" onclick="matchHistory()">Match History</button></div>` : ""}
       <header class="top">
         <div class="logo">MISTRADER</div>
         <div style="font-weight:800;letter-spacing:3px">NUMBER BATTLE</div>
@@ -147,6 +147,25 @@ function shell(content) {
   }
 }
 
+async function uploadProfilePhoto(event) {
+  const file = event?.target?.files?.[0];
+  if (!file || !currentUser) return;
+  if (!file.type.startsWith("image/")) { alert("Please choose an image file."); event.target.value = ""; return; }
+  if (file.size > 5 * 1024 * 1024) { alert("Image must be 5 MB or smaller."); event.target.value = ""; return; }
+  try {
+    const path = "profile-photos/" + currentUser.uid + "/avatar-" + Date.now();
+    const target = storageRef(storage, path);
+    await uploadBytes(target, file, { contentType: file.type });
+    const url = await getDownloadURL(target);
+    await updateProfile(currentUser, { photoURL: url });
+    const avatar = document.querySelector("#profileAvatar");
+    if (avatar) { avatar.src = url; avatar.style.display = "block"; }
+    alert("Profile picture updated.");
+  } catch (e) {
+    console.error("Profile photo upload failed:", e);
+    alert("Photo upload failed. Firebase Storage must be enabled and its rules must allow signed-in users to write only to their own profile-photos folder. " + e.message);
+  } finally { event.target.value = ""; }
+}
 async function toggleProfile() {
   const panel = document.querySelector("#profilePanel");
   if (!panel) return;
@@ -737,7 +756,7 @@ Object.assign(window, {
   homeScreen, editName, createRoom, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
-  copyRoomCode, toggleProfile, copyPlayerId, backToHome, resumeRoom
+  copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom
 });
 
 onAuthStateChanged(auth, async user => {
