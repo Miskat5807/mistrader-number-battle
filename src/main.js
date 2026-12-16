@@ -217,6 +217,7 @@ function stopUpdates() {
   clearInterval(pollInterval);
   clearInterval(heartbeatInterval);
   clearInterval(timerInterval);
+  timerInterval = null;
 }
 
 function playTone(frequency = 700, duration = 100, volume = 0.055) {
@@ -642,11 +643,12 @@ function gameScreen() {
 }
 
 function startTimer() {
-  clearInterval(timerInterval);
+  if (timerInterval) return;
   let previous = -1;
   timerInterval = setInterval(() => {
     if (!room?.game || room.game.completed) {
       clearInterval(timerInterval);
+      timerInterval = null;
       return;
     }
     const value = timerValue();
