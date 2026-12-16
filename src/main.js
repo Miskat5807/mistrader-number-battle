@@ -101,6 +101,9 @@ function style() {
 
 function shell(content) {
   style();
+  const active = document.activeElement;
+  const activeId = active && app.contains(active) ? active.id : "";
+  const activeValue = activeId ? active.value : null;
   app.innerHTML = `
     <div class="wrap">
       <header class="top">
@@ -111,6 +114,14 @@ function shell(content) {
       ${content}
       <a class="social" href="https://www.instagram.com/_mistrader58?jplx=cTBmNTIwbDUxZXls" target="_blank" rel="noopener">Instagram · @_mistrader58</a>
     </div>`;
+  if (activeId) {
+    const next = document.getElementById(activeId);
+    if (next) {
+      if (activeValue !== null) next.value = activeValue;
+      next.focus({ preventScroll: true });
+      requestAnimationFrame(() => next.scrollIntoView({ block: "center", behavior: "smooth" }));
+    }
+  }
 }
 
 function stopUpdates() {
