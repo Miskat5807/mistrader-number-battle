@@ -41,7 +41,7 @@ async function verifyFirebaseToken(token, projectId) {
   const now = Math.floor(Date.now() / 1000);
   if (
     claims.aud !== projectId ||
-    claims.iss !== \`https://securetoken.google.com/\${projectId}\` ||
+    claims.iss !== `https://securetoken.google.com/${projectId}` ||
     !claims.sub ||
     claims.sub.length > 128 ||
     claims.exp <= now ||
