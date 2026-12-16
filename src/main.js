@@ -551,9 +551,7 @@ function summaryScreen() {
   const winner = room.players.find(p => p.id === result.winnerId);
   const isWinner = result.winnerId === me?.id;
 
-  shell(`
-    <div class="card center">
-      <div style="font-size:42px">${result.isDraw ? "🤝" : isWinner 
+   
                                     
   shell(`
     <div class="card center">
