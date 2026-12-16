@@ -331,7 +331,6 @@ async function guestLogin() {
     await updateProfile(result.user, { displayName: "Guest" });
     currentUser = result.user;
     playerName = "Guest";
-    await saveProfile(playerName);
     homeScreen();
   } catch (e) {
     const message = e.code === "auth/operation-not-allowed"
@@ -836,7 +835,11 @@ onAuthStateChanged(auth, async user => {
   }
 
   try {
-    await getProfile();
+    if (user.isAnonymous) {
+      playerName = user.displayName || "Guest";
+    } else {
+      await getProfile();
+    }
     await restoreSession();
   } catch (e) {
     console.error(e);
