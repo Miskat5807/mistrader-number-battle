@@ -106,7 +106,14 @@ function style() {
     .tabs{display:flex;gap:8px;margin-bottom:12px}
     .tabs button{flex:1}
     .small{font-size:12px}
-    .social{display:block;text-align:center;color:#8adfff;text-decoration:none;margin:18px}
+    .social{display:flex;align-items:center;justify-content:center;gap:9px;color:#8adfff;text-decoration:none;margin:18px;font-weight:700}
+    .social svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .navtools{display:flex;justify-content:space-between;gap:10px;margin:0 0 14px}
+    .navtools button{padding:10px 14px}
+    .profile-panel{display:none;background:#1b2940;border:1px solid #34425d;border-radius:13px;padding:14px;margin:0 0 14px}
+    .profile-panel.open{display:block}
+    .profile-id{overflow-wrap:anywhere;font-size:11px;color:#aebbd0;margin:6px 0}
+    .navtools .secondary{width:auto}
   `;
   document.head.appendChild(s);
 }
@@ -118,13 +125,14 @@ function shell(content) {
   const activeValue = activeId ? active.value : null;
   app.innerHTML = `
     <div class="wrap">
+      ${currentUser ? `<div class="navtools"><button class="secondary" onclick="backToHome()">← Back</button><button class="secondary" onclick="toggleProfile()">👤 Profile</button></div><div class="profile-panel" id="profilePanel"><b>${escapeHTML(playerName)}</b><div class="profile-id">Player ID: ${escapeHTML(currentUser.uid)}</div><button class="secondary" onclick="copyPlayerId()">Copy Player ID</button>${roomCode ? `<div class="profile-id">Room Code: ${escapeHTML(roomCode)}</div>` : ""}<button class="secondary" style="width:100%;margin-top:8px" onclick="matchHistory()">Match History</button></div>` : ""}
       <header class="top">
         <div class="logo">MISTRADER</div>
         <div style="font-weight:800;letter-spacing:3px">NUMBER BATTLE</div>
         <div class="sub">CHALLENGE YOUR FRIEND • 1 VS 1</div>
       </header>
       ${content}
-      <a class="social" href="https://www.instagram.com/_mistrader58?jplx=cTBmNTIwbDUxZXls" target="_blank" rel="noopener">Instagram · @_mistrader58</a>
+      <a class="social" href="https://www.instagram.com/_mistrader58?jplx=cTBmNTIwbDUxZXls" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none"></circle></svg> Instagram · @_mistrader58</a>
     </div>`;
   if (activeId) {
     const next = document.getElementById(activeId);
@@ -136,6 +144,26 @@ function shell(content) {
   }
 }
 
+function toggleProfile() {
+  const panel = document.querySelector("#profilePanel");
+  if (panel) panel.classList.toggle("open");
+}
+function copyPlayerId() {
+  if (!currentUser?.uid) return;
+  navigator.clipboard?.writeText(currentUser.uid).then(() => alert("Player ID copied."));
+}
+function backToHome() {
+  if (room && (room.status === "playing" || room.status === "waiting")) {
+    if (!confirm("Go back to Home? Your room will stay active. You can resume it from Home.")) return;
+  }
+  stopUpdates();
+  homeScreen();
+}
+function resumeRoom() {
+  if (!room || !roomCode) return;
+  beginUpdates();
+  render();
+}
 function stopUpdates() {
   clearInterval(pollInterval);
   clearInterval(heartbeatInterval);
@@ -277,6 +305,7 @@ function homeScreen() {
         <div><h2>Hi, ${escapeHTML(playerName)}</h2><div class="muted small">${escapeHTML(currentUser?.email)}</div></div>
         <button class="secondary" onclick="logout()">Logout</button>
       </div>
+      ${room && roomCode && room.status !== "finished" ? `<button class="primary" onclick="resumeRoom()">RESUME MATCH</button>` : ""}
       <button class="primary" onclick="createRoom()">CREATE ROOM</button>
       <h3 style="margin-top:20px">Join Room</h3>
       <input id="joinCode" maxlength="6" placeholder="Enter 6 character room code">
@@ -638,7 +667,7 @@ Object.assign(window, {
   homeScreen, editName, createRoom, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
-  copyRoomCode
+  copyRoomCode, toggleProfile, copyPlayerId, backToHome, resumeRoom
 });
 
 onAuthStateChanged(auth, async user => {
