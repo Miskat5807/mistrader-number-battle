@@ -388,40 +388,7 @@ function homeScreen() {
         <button class="secondary" onclick="matchHistory()">Match History</button>
         <button class="secondary" onclick="editName()">Edit Name</button>
       </div>
-      <div class="row" style="margin-top:12px">
-        <button class="secondary" onclick="storeScreen()">🎨 GAME STORE</button>
-        <button class="secondary" onclick="premiumScreen()">⭐ PREMIUM</button>
-      </div>
       <div style="margin-top:12px">${soundButton()}</div>
-    </div>`);
-}
-
-function storeScreen() {
-  stopUpdates();
-  shell(`
-    <div class="card">
-      <h2>🎨 Game Store</h2>
-      <p class="muted small">Personalise your Number Battle profile. Cosmetic items only. No cash prizes or cash-out.</p>
-      <div class="player"><div style="font-size:26px">🔷</div><b>Neon Blue Frame</b><div class="muted small">Profile frame · Coming soon</div><button class="secondary" style="width:100%;margin-top:10px" disabled>NOT AVAILABLE YET</button></div>
-      <div class="player"><div style="font-size:26px">🌌</div><b>Galaxy Theme</b><div class="muted small">Game profile theme · Coming soon</div><button class="secondary" style="width:100%;margin-top:10px" disabled>NOT AVAILABLE YET</button></div>
-      <div class="player"><div style="font-size:26px">👑</div><b>Champion Badge</b><div class="muted small">Cosmetic badge · Coming soon</div><button class="secondary" style="width:100%;margin-top:10px" disabled>NOT AVAILABLE YET</button></div>
-      <p class="muted small">Purchases will be enabled only after secure server-side verification and the required store billing setup.</p>
-      <button class="primary" onclick="homeScreen()">BACK TO GAME</button>
-    </div>`);
-}
-
-function premiumScreen() {
-  stopUpdates();
-  shell(`
-    <div class="card">
-      <h2>⭐ MISTRADER Premium</h2>
-      <p class="muted">A cleaner, more personalised Number Battle experience.</p>
-      <div class="player">🚫 <b>Ad-free experience</b><div class="muted small">Optional subscription benefit</div></div>
-      <div class="player">✨ <b>Exclusive profile themes</b><div class="muted small">Premium cosmetic collection</div></div>
-      <div class="player">🏅 <b>Premium profile badge</b><div class="muted small">Show your membership status</div></div>
-      <div class="pill">SUBSCRIPTION SETUP PENDING</div>
-      <p class="muted small" style="margin:12px 0">No payment is collected in this preview. Pricing and checkout will be added after Play Billing and web payment configuration are ready.</p>
-      <button class="primary" onclick="homeScreen()">BACK TO GAME</button>
     </div>`);
 }
 
@@ -836,8 +803,7 @@ Object.assign(window, {
   homeScreen, editName, createRoom, showRoundPicker, selectRounds, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
-  copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom,
-  storeScreen, premiumScreen
+  copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom
 });
 
 onAuthStateChanged(auth, async user => {
