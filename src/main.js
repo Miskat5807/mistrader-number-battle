@@ -4,6 +4,7 @@ import {
   getAuth,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signInAnonymously,
   signOut,
   onAuthStateChanged,
   updateProfile
@@ -313,14 +314,31 @@ function authScreen() {
   shell(`
     <div class="card">
       <h2 class="center">Welcome to Number Battle</h2>
-      <p class="muted center">Login or create your account</p>
-      <div class="tabs">
-        <button class="primary" onclick="showLogin()">Login</button>
+      <p class="muted center">Choose how you want to play</p>
+      <button class="primary" onclick="guestLogin()">GUEST LOGIN</button>
+      <div class="tabs" style="margin-top:12px">
+        <button class="secondary" onclick="showLogin()">Email Login</button>
         <button class="secondary" onclick="showSignup()">Create Account</button>
       </div>
       <div id="authForm"></div>
     </div>`);
   showLogin();
+}
+
+async function guestLogin() {
+  try {
+    const result = await signInAnonymously(auth);
+    await updateProfile(result.user, { displayName: "Guest" });
+    currentUser = result.user;
+    playerName = "Guest";
+    await saveProfile(playerName);
+    homeScreen();
+  } catch (e) {
+    const message = e.code === "auth/operation-not-allowed"
+      ? "Guest Login is not enabled in Firebase yet. Enable Anonymous sign-in in Firebase Authentication."
+      : e.message;
+    alert(message);
+  }
 }
 
 function showLogin() {
@@ -376,7 +394,7 @@ function homeScreen() {
   shell(`
     <div class="card">
       <div class="row">
-        <div><h2>Hi, ${escapeHTML(playerName)}</h2><div class="muted small">${escapeHTML(currentUser?.email)}</div></div>
+        <div><h2>Hi, ${escapeHTML(playerName)}</h2><div class="muted small">${currentUser?.isAnonymous ? "Guest Account" : escapeHTML(currentUser?.email)}</div></div>
         <button class="secondary" onclick="logout()">Logout</button>
       </div>
       ${room && roomCode && room.status !== "finished" ? `<button class="primary" onclick="resumeRoom()">RESUME MATCH</button>` : ""}
@@ -799,7 +817,7 @@ async function restoreSession() {
 }
 
 Object.assign(window, {
-  login, signup, showLogin, showSignup, logout,
+  login, signup, guestLogin, showLogin, showSignup, logout,
   homeScreen, editName, createRoom, showRoundPicker, selectRounds, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
