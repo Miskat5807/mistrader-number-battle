@@ -168,9 +168,20 @@ function copyPlayerId() {
   if (!currentUser?.uid) return;
   navigator.clipboard?.writeText(currentUser.uid).then(() => alert("Player ID copied."));
 }
-function backToHome() {
+async function backToHome() {
   if (room && (room.status === "playing" || room.status === "waiting")) {
-    if (!confirm("Go back to Home? Your room will stay active. You can resume it from Home.")) return;
+    if (!confirm("Leave this match? Your opponent will be declared the winner.")) return;
+    try {
+      const data = await api(`/api/rooms/${roomCode}/leave`, "POST", {});
+      room = data.room;
+      if (room.status === "finished") await saveMatchHistory();
+      stopUpdates();
+      render();
+      return;
+    } catch (e) {
+      alert("Could not leave the match: " + e.message);
+      return;
+    }
   }
   stopUpdates();
   homeScreen();
