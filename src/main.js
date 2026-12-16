@@ -496,10 +496,10 @@ function gameScreen() {
   } else if (setter) {
     playArea = g.secretLocked ?
       `<div class="hint green">NUMBER LOCKED</div><p class="center">Your opponent is guessing.</p><p class="muted center">Secret number: ${g.secretNumber}</p>` :
-      `<h3 class="center">Choose Your Secret Number</h3><input id="secretNumber" type="number" min="1" max="100" placeholder="1 to 100"><button class="primary" onclick="lockNumber()">LOCK NUMBER</button>`;
+      `<h3 class="center">Choose Your Secret Number</h3><input id="secretNumber" type="number" inputmode="numeric" min="1" max="100" placeholder="1 to 100"><button class="primary" onclick="lockNumber()">LOCK NUMBER</button>`;
   } else if (guesser) {
     playArea = g.secretLocked ?
-      `<div class="timer" id="timer">${remaining}</div><div class="hint">GUESS THE NUMBER</div><p class="muted center">Range: 1 to 100</p><input id="guessNumber" type="number" min="1" max="100" placeholder="Your guess"><button class="primary" onclick="makeGuess()">SUBMIT GUESS</button>` :
+      `<div class="timer" id="timer">${remaining}</div><div class="hint">GUESS THE NUMBER</div><p class="muted center">Range: 1 to 100</p><input id="guessNumber" type="number" inputmode="numeric" min="1" max="100" placeholder="Your guess"><button class="primary" onclick="makeGuess()">SUBMIT GUESS</button>` :
       `<p class="muted center">Waiting for opponent to lock a number...</p>`;
   }
 
