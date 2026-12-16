@@ -49,6 +49,16 @@ let pollInterval = null;
 let heartbeatInterval = null;
 let busy = false;
 let soundEnabled = localStorage.getItem("sound") !== "off";
+let audioContext = null;
+function unlockAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!audioContext) audioContext = new AudioCtx();
+    if (audioContext.state === "suspended") audioContext.resume();
+  } catch {}
+}
+document.addEventListener("pointerdown", unlockAudio, { once: true });
 let historySaved = false;
 
 function escapeHTML(value) {
@@ -133,16 +143,19 @@ function stopUpdates() {
 function playTone(frequency = 700, duration = 100) {
   if (!soundEnabled) return;
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    unlockAudio();
+    if (!audioContext || audioContext.state !== "running") return;
+    const osc = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const now = audioContext.currentTime;
     osc.frequency.value = frequency;
     osc.connect(gain);
-    gain.connect(ctx.destination);
-    gain.gain.value = 0.06;
-    osc.start();
-    osc.stop(ctx.currentTime + duration / 1000);
-    osc.onended = () => ctx.close();
+    gain.connect(audioContext.destination);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration / 1000);
+    osc.start(now);
+    osc.stop(now + duration / 1000 + 0.02);
   } catch {}
 }
 
