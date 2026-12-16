@@ -22,7 +22,7 @@ import {
   limit
 } from "firebase/firestore";
 const firebaseConfig = {
-  apiKey: "AIzaSyAl8vGCm5o2fPiTETiwn8_ascnNASMLmg",
+  apiKey: "AIzaSyAl8vGCm5o2fPiTETi5wn8_ascnNASMLmg",
   authDomain: "mistrader-number-battle.firebaseapp.com",
   projectId: "mistrader-number-battle",
   storageBucket: "mistrader-number-battle.firebasestorage.app",
