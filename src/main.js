@@ -144,9 +144,25 @@ function shell(content) {
   }
 }
 
-function toggleProfile() {
+async function toggleProfile() {
   const panel = document.querySelector("#profilePanel");
-  if (panel) panel.classList.toggle("open");
+  if (!panel) return;
+  panel.classList.toggle("open");
+  if (!panel.classList.contains("open") || panel.dataset.loaded === "yes") return;
+  try {
+    const snap = await getDocs(collection(db, "users", currentUser.uid, "matches"));
+    const matches = snap.docs.map(d => d.data());
+    const wins = matches.filter(m => m.isWinner && !m.isDraw).length;
+    const losses = matches.filter(m => !m.isWinner && !m.isDraw).length;
+    const draws = matches.filter(m => m.isDraw).length;
+    const total = wins + losses + draws;
+    const pct = total ? Math.round(wins / total * 100) : 0;
+    const stats = document.createElement("div");
+    stats.className = "profile-id";
+    stats.innerHTML = `<b>Match Stats</b><div>Total matches: ${total}</div><div>Wins: ${wins} · Losses: ${losses} · Draws: ${draws}</div><div>Win percentage: ${pct}%</div>`;
+    panel.appendChild(stats);
+    panel.dataset.loaded = "yes";
+  } catch (e) { alert("Could not load profile stats: " + e.message); }
 }
 function copyPlayerId() {
   if (!currentUser?.uid) return;
@@ -534,8 +550,8 @@ function chatHTML() {
 function gameScreen() {
   const g = room.game;
   const me = getMe();
-  const setter = me?.id === g.setterId;
-  const guesser = me?.id === g.guesserId;
+  const setter = !!me && (me.id === g.setterId || me.uid === g.setterId);
+  const guesser = !!me && (me.id === g.guesserId || me.uid === g.guesserId);
   const opponent = getOpponent();
   const remaining = timerValue();
 
@@ -565,7 +581,7 @@ function gameScreen() {
         <div class="player"><b>${escapeHTML(me.name)}</b><div class="small muted">YOU</div></div>
         <div class="player"><b>${escapeHTML(opponent?.name || "Opponent")}</b><div class="small muted">OPPONENT</div></div>
       </div>
-      <h3 class="center">${setter ? "You set the number" : "You guess the number"}</h3>
+      <h3 class="center">${setter ? "You set the number" : guesser ? "You guess the number" : "Connecting your turn..."}</h3>
       ${playArea}
     </div>
     <div class="card"><h3>Attempt History</h3>${attemptList()}</div>
@@ -603,8 +619,8 @@ function summaryScreen() {
   const result = room.finalResult || {};
   const totals = result.totals || [];
   const me = getMe();
-  const winner = room.players.find(p => p.id === result.winnerId);
-  const isWinner = result.winnerId === me?.id;
+  const winner = room.players.find(p => p.id === result.winnerId || p.uid === result.winnerId);
+  const isWinner = result.winnerId === me?.id || result.winnerId === me?.uid;
 
    
                                     
