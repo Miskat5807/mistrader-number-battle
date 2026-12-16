@@ -496,7 +496,10 @@ async function matchHistory() {
             <div class="muted small">Player 2: ${escapeHTML(m.opponent || "Player 2")}</div>
             <div class="small">Your attempts: ${Number(m.myAttempts || 0)} · Total rounds: ${Number(m.totalRounds || (m.rounds || []).length)}</div>
             <div class="muted small">${new Date(m.completedAt).toLocaleString()}</div>
-            ${(m.rounds || []).map(r => `<div class="player"><b>Round ${escapeHTML(r.round ?? "?")}</b><div class="small">Secret: ${r.secretNumber ?? "Not recorded"} · Attempts: ${r.attemptCount ?? r.attempts?.length ?? 0}</div><div class="small">${escapeHTML(r.result || "Round completed")}</div></div>`).join("")}
+            ${(m.rounds || []).map(r => {
+              const attempts = Array.isArray(r.attempts) ? r.attempts : [];
+              return `<div class="player"><b>Round ${escapeHTML(r.round ?? r.roundNumber ?? "?")}</b><div class="small">Setter: ${escapeHTML(r.setterName || playerNameById(r.setterId))} · Guesser: ${escapeHTML(r.guesserName || playerNameById(r.guesserId))}</div><div class="small">Secret: ${r.secretNumber ?? "Not recorded"} · Attempts: ${r.attemptCount ?? attempts.length}</div>${attempts.map((a,i) => `<div class="attempt"><b>#${i+1} · ${a.number ?? "No guess"}</b><span>${escapeHTML(a.result || "No hint")}</span></div>`).join("")}<div class="small">${escapeHTML(r.result || "Round completed")}</div></div>`;
+            }).join("")}
           </div>`).join("") : `<p class="muted center">No completed matches yet.</p>`}
       </div>`);
   } catch (e) { alert(e.message); }
@@ -617,31 +620,54 @@ function startTimer() {
   }, 250);
 }
 
+function playerNameById(id) {
+  return room?.players?.find(p => p.id === id || p.uid === id)?.name || "Player";
+}
+
+function roundDetailsHTML(r) {
+  const setter = playerNameById(r.setterId);
+  const guesser = playerNameById(r.guesserId);
+  const attempts = Array.isArray(r.attempts) ? r.attempts : [];
+  return `
+    <div class="player">
+      <b>Round ${escapeHTML(r.round ?? r.roundNumber ?? "?")}</b>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0">
+        <div class="player"><div class="small muted">NUMBER SET BY</div><b>${escapeHTML(setter)}</b></div>
+        <div class="player"><div class="small muted">NUMBER GUESSED BY</div><b>${escapeHTML(guesser)}</b></div>
+      </div>
+      <div class="small">Secret number: <b>${r.secretNumber ?? "Not recorded"}</b></div>
+      <div class="small">Total guesses: ${r.attemptCount ?? attempts.length}</div>
+      <div class="small muted" style="margin-top:10px">Guess history</div>
+      ${attempts.length ? attempts.map((a, i) => `
+        <div class="attempt">
+          <b>#${i + 1} · ${a.number ?? "No guess"}</b>
+          <span>${escapeHTML(a.result || "No hint")}</span>
+        </div>`).join("") : `<div class="small muted">No guess details were saved for this round.</div>`}
+      <div class="small" style="margin-top:8px">${escapeHTML(r.result || "Round completed")}</div>
+    </div>`;
+}
+
 function summaryScreen() {
   const result = room.finalResult || {};
   const totals = result.totals || [];
   const me = getMe();
   const winner = room.players.find(p => p.id === result.winnerId || p.uid === result.winnerId);
   const isWinner = result.winnerId === me?.id || result.winnerId === me?.uid;
+  const players = room.players || [];
 
-   
-                                    
   shell(`
     <div class="card center">
       <div style="font-size:42px">${result.isDraw ? "🤝" : isWinner ? "🏆" : "🎮"}</div>
       <h2>${result.isDraw ? "MATCH DRAW" : isWinner ? "YOU WIN!" : "MATCH FINISHED"}</h2>
       <p>${winner ? escapeHTML(winner.name) + " is the winner!" : "No winner"}</p>
-      <div class="player">
-        ${totals.map(t => `<div class="attempt"><b>${escapeHTML(t.name)}</b><span>${t.attempts} attempts</span></div>`).join("")}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        ${players.map((p, i) => {
+          const total = totals.find(t => t.id === p.id || t.uid === p.uid || t.playerId === p.id);
+          return `<div class="player"><b>PLAYER ${i + 1}</b><div>${escapeHTML(p.name)}</div><div class="small">${Number(total?.attempts || 0)} attempts</div></div>`;
+        }).join("")}
       </div>
-      <h3>Round Summary</h3>
-      ${(room.history || []).map(r => `
-        <div class="player">
-          <b>Round ${r.round}</b>
-          <div class="small muted">Secret: ${r.secretNumber ?? "Not set"}</div>
-          <div class="small">Attempts: ${r.attemptCount ?? r.attempts?.length ?? 0}</div>
-          <div class="small">${escapeHTML(r.result)}</div>
-        </div>`).join("")}
+      <h3>Complete Round Summary</h3>
+      ${(room.history || []).map(roundDetailsHTML).join("") || `<p class="muted">No round history available.</p>`}
       <button class="primary" onclick="leaveRoom()">BACK TO HOME</button>
       <button class="secondary" style="width:100%;margin-top:10px" onclick="matchHistory()">MATCH HISTORY</button>
     </div>`);
