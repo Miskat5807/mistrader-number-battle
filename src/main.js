@@ -74,7 +74,9 @@ function style() {
   s.id = "mnb-style";
   s.textContent = `
     *{box-sizing:border-box}
-    body{margin:0;background:#080d19;color:#f5f7ff;font-family:Arial,sans-serif}
+    body{margin:0;min-height:100dvh;background:#080d19;color:#f5f7ff;font-family:Arial,sans-serif}
+    input{font-size:16px;scroll-margin-bottom:180px;touch-action:manipulation}
+    .wrap{padding-bottom:env(safe-area-inset-bottom)}
     button,input{font:inherit}
     button{cursor:pointer;border:0;border-radius:11px;padding:13px 16px;font-weight:700}
     button:disabled{opacity:.5}
