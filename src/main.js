@@ -554,3 +554,87 @@ function summaryScreen() {
   shell(`
     <div class="card center">
       <div style="font-size:42px">${result.isDraw ? "🤝" : isWinner 
+                                    
+  shell(`
+    <div class="card center">
+      <div style="font-size:42px">${result.isDraw ? "🤝" : isWinner ? "🏆" : "🎮"}</div>
+      <h2>${result.isDraw ? "MATCH DRAW" : isWinner ? "YOU WIN!" : "MATCH FINISHED"}</h2>
+      <p>${winner ? escapeHTML(winner.name) + " is the winner!" : "No winner"}</p>
+      <div class="player">
+        ${totals.map(t => `<div class="attempt"><b>${escapeHTML(t.name)}</b><span>${t.attempts} attempts</span></div>`).join("")}
+      </div>
+      <h3>Round Summary</h3>
+      ${(room.history || []).map(r => `
+        <div class="player">
+          <b>Round ${r.round}</b>
+          <div class="small muted">Secret: ${r.secretNumber ?? "Not set"}</div>
+          <div class="small">Attempts: ${r.attemptCount ?? r.attempts?.length ?? 0}</div>
+          <div class="small">${escapeHTML(r.result)}</div>
+        </div>`).join("")}
+      <button class="primary" onclick="leaveRoom()">BACK TO HOME</button>
+      <button class="secondary" style="width:100%;margin-top:10px" onclick="matchHistory()">MATCH HISTORY</button>
+    </div>`);
+}
+
+function leaveRoom() {
+  stopUpdates();
+  room = null;
+  roomCode = "";
+  historySaved = false;
+  localStorage.removeItem("roomCode");
+  homeScreen();
+}
+
+function render() {
+  if (!room) return homeScreen();
+  if (room.status === "finished") return summaryScreen();
+  if (room.status === "waiting") return lobbyScreen();
+  if (room.status === "playing") return gameScreen();
+}
+
+async function restoreSession() {
+  const savedCode = localStorage.getItem("roomCode");
+  if (!savedCode) return homeScreen();
+
+  try {
+    roomCode = savedCode;
+    const data = await api(`/api/rooms/${roomCode}`);
+    room = data.room;
+    beginUpdates();
+    render();
+  } catch {
+    roomCode = "";
+    localStorage.removeItem("roomCode");
+    homeScreen();
+  }
+}
+
+Object.assign(window, {
+  login, signup, showLogin, showSignup, logout,
+  homeScreen, editName, createRoom, joinRoom,
+  toggleSound, startMatch, lockNumber, makeGuess,
+  sendChat, matchHistory, action, leaveRoom,
+  copyRoomCode
+});
+
+onAuthStateChanged(auth, async user => {
+  currentUser = user;
+
+  if (!user) {
+    stopUpdates();
+    room = null;
+    roomCode = "";
+    authScreen();
+    return;
+  }
+
+  try {
+    await getProfile();
+    await restoreSession();
+  } catch (e) {
+    console.error(e);
+    alert(e.message);
+    homeScreen();
+  }
+});
+
