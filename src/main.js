@@ -492,9 +492,11 @@ async function matchHistory() {
         ${items.length ? items.map(m => `
           <div class="player">
             <div class="row"><b>${escapeHTML(m.roomCode)}</b><span class="${m.isWinner ? "green" : "muted"}">${m.isWinner ? "WIN" : m.isDraw ? "DRAW" : "FINISHED"}</span></div>
-            <div class="muted small">Opponent: ${escapeHTML(m.opponent)}</div>
-            <div class="small">Attempts: ${Number(m.myAttempts || 0)}</div>
+            <div class="muted small">Player 1: ${escapeHTML(m.playerName || "Player 1")}</div>
+            <div class="muted small">Player 2: ${escapeHTML(m.opponent || "Player 2")}</div>
+            <div class="small">Your attempts: ${Number(m.myAttempts || 0)} · Total rounds: ${Number(m.totalRounds || (m.rounds || []).length)}</div>
             <div class="muted small">${new Date(m.completedAt).toLocaleString()}</div>
+            ${(m.rounds || []).map(r => `<div class="player"><b>Round ${escapeHTML(r.round ?? "?")}</b><div class="small">Secret: ${r.secretNumber ?? "Not recorded"} · Attempts: ${r.attemptCount ?? r.attempts?.length ?? 0}</div><div class="small">${escapeHTML(r.result || "Round completed")}</div></div>`).join("")}
           </div>`).join("") : `<p class="muted center">No completed matches yet.</p>`}
       </div>`);
   } catch (e) { alert(e.message); }
