@@ -1,5 +1,6 @@
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { initializeApp } from "firebase/app";
+
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -7,7 +8,8 @@ import {
   signOut,
   onAuthStateChanged,
   updateProfile
-} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+} from "firebase/auth";
+
 import {
   getFirestore,
   doc,
@@ -18,8 +20,7 @@ import {
   query,
   orderBy,
   limit
-} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-
+} from "firebase/firestore";
 const firebaseConfig = {
   apiKey: "AIzaSyAl8vGCm5o2fPiTETiwn8_ascnNASMLmg",
   authDomain: "mistrader-number-battle.firebaseapp.com",
