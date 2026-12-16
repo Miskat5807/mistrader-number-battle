@@ -1,5 +1,6 @@
 
 import { initializeApp } from "firebase/app";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 
 import {
   getAuth,
@@ -37,6 +38,7 @@ const MAX_NAME = 20;
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+const storage = getStorage(firebaseApp);
 
 const app = document.querySelector("#app");
 
@@ -113,6 +115,7 @@ function style() {
     .profile-panel{display:none;background:#1b2940;border:1px solid #34425d;border-radius:13px;padding:14px;margin:0 0 14px}
     .profile-panel.open{display:block}
     .profile-id{overflow-wrap:anywhere;font-size:11px;color:#aebbd0;margin:6px 0}
+    .profile-avatar{width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid #68e0ff;background:#253650;display:block;margin:10px 0}
     .navtools .secondary{width:auto}
   `;
   document.head.appendChild(s);
@@ -132,7 +135,7 @@ function shell(content) {
         <div class="sub">CHALLENGE YOUR FRIEND • 1 VS 1</div>
       </header>
       ${content}
-      <a class="social" href="https://www.instagram.com/_mistrader58?jplx=cTBmNTIwbDUxZXls" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none"></circle></svg> Instagram · @_mistrader58</a>
+      <a class="social" href="https://www.instagram.com/_mistrader58/" target="_blank" rel="noopener" aria-label="Open Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none"></circle></svg></a>
     </div>`;
   if (activeId) {
     const next = document.getElementById(activeId);
@@ -197,7 +200,7 @@ function stopUpdates() {
   clearInterval(timerInterval);
 }
 
-function playTone(frequency = 700, duration = 100) {
+function playTone(frequency = 700, duration = 100, volume = 0.055) {
   if (!soundEnabled) return;
   try {
     unlockAudio();
@@ -209,7 +212,7 @@ function playTone(frequency = 700, duration = 100) {
     osc.connect(gain);
     gain.connect(audioContext.destination);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, Math.min(volume, 0.12)), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration / 1000);
     osc.start(now);
     osc.stop(now + duration / 1000 + 0.02);
@@ -259,7 +262,6 @@ async function getProfile() {
   if (snap.exists()) playerName = snap.data().name || "";
   if (!playerName) playerName = currentUser.displayName || currentUser.email?.split("@")[0] || "Player";
   localStorage.setItem("playerName", playerName);
-  await saveProfile(playerName);
 }
 
 function authScreen() {
@@ -631,7 +633,15 @@ function startTimer() {
     const value = timerValue();
     const el = document.querySelector("#timer");
     if (el) el.textContent = value;
-    if (value !== previous && value <= 5 && value > 0) playTone(850, 90);
+    if (value !== previous && value > 0) {
+      if (value <= 5) {
+        const urgency = 6 - value;
+        playTone(950 + urgency * 130, 120, 0.065 + urgency * 0.009);
+      } else {
+        playTone(520, 65, 0.035);
+      }
+    }
+    if (value === 0 && previous !== 0) playTone(1750, 280, 0.12);
     previous = value;
   }, 250);
 }
