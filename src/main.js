@@ -756,6 +756,93 @@ function roundDetailsHTML(r) {
     </div>`;
 }
 
+
+function makeResultPoster() {
+  const result = room?.finalResult || {};
+  const me = getMe();
+  const winner = (room?.players || []).find(p => p.id === result.winnerId || p.uid === result.winnerId);
+  const isWinner = result.winnerId && (result.winnerId === me?.id || result.winnerId === me?.uid);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080; canvas.height = 1350;
+  const ctx = canvas.getContext("2d");
+  const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
+  bg.addColorStop(0, "#071426"); bg.addColorStop(1, "#142c49");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1080, 1350);
+  ctx.strokeStyle = "#39d5f0"; ctx.lineWidth = 8;
+  ctx.strokeRect(36, 36, 1008, 1278);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#68e0ff"; ctx.font = "bold 66px Arial";
+  ctx.fillText("MISTRADER", 540, 170);
+  ctx.fillStyle = "#ffffff"; ctx.font = "bold 48px Arial";
+  ctx.fillText("NUMBER BATTLE", 540, 235);
+  ctx.font = "120px Arial";
+  ctx.fillText(result.isDraw ? "🤝" : isWinner ? "🏆" : "🎮", 540, 440);
+  ctx.fillStyle = "#ffd166"; ctx.font = "bold 72px Arial";
+  ctx.fillText(result.isDraw ? "MATCH DRAW" : isWinner ? "YOU WIN!" : "MATCH FINISHED", 540, 565);
+  ctx.fillStyle = "#eaf4ff"; ctx.font = "bold 44px Arial";
+  ctx.fillText(winner ? winner.name + " is the winner!" : "Battle completed", 540, 650);
+  ctx.fillStyle = "#a9c3df"; ctx.font = "36px Arial";
+  ctx.fillText("Players", 540, 770);
+  (room?.players || []).slice(0,2).forEach((p,i) => {
+    const y = 840 + i*110;
+    ctx.fillStyle = "#1d3b59"; ctx.fillRect(150,y-58,780,82);
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 38px Arial";
+    ctx.fillText(p.name, 540, y);
+  });
+  ctx.fillStyle = "#68e0ff"; ctx.font = "32px Arial";
+  ctx.fillText("Play with your friends", 540, 1135);
+  ctx.fillStyle = "#ffffff"; ctx.font = "28px Arial";
+  ctx.fillText("instagram.com/_mistrader58", 540, 1200);
+  ctx.fillStyle = "#7f9bb8"; ctx.font = "24px Arial";
+  ctx.fillText("Room: " + (roomCode || "NUMBER BATTLE"), 540, 1260);
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Poster could not be created.")), "image/png"));
+}
+
+async function downloadMatchResult() {
+  try {
+    const blob = await makeResultPoster();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "mistrader-number-battle-result.png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch (e) {
+    console.error(e);
+    alert("Download failed: " + e.message);
+  }
+}
+
+async function shareMatchToInstagram() {
+  try {
+    const blob = await makeResultPoster();
+    const file = new File([blob], "mistrader-number-battle-result.png", { type: "image/png" });
+    const result = room?.finalResult || {};
+    const me = getMe();
+    const winner = (room?.players || []).find(p => p.id === result.winnerId || p.uid === result.winnerId);
+    const won = result.winnerId && (result.winnerId === me?.id || result.winnerId === me?.uid);
+    const text = (result.isDraw ? "Our MISTRADER Number Battle ended in a draw!" : won ? "I won the MISTRADER Number Battle! 🏆" : "I played MISTRADER Number Battle! 🎮") + " Play here: " + location.origin;
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: "MISTRADER Number Battle", text, files: [file] });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: "MISTRADER Number Battle", text });
+      alert("Instagram share sheet does not support image sharing in this browser. You can download the result image and upload it to Instagram.");
+      return;
+    }
+    await downloadMatchResult();
+    alert("Image downloaded. Open Instagram and upload it to your Story or post.");
+  } catch (e) {
+    if (e.name !== "AbortError") {
+      console.error(e);
+      alert("Share failed. Please use Download Result and upload it to Instagram.");
+    }
+  }
+}
+
 function summaryScreen() {
   const result = room.finalResult || {};
   const totals = result.totals || [];
@@ -777,7 +864,11 @@ function summaryScreen() {
       </div>
       <h3>Complete Round Summary</h3>
       ${(room.history || []).map(roundDetailsHTML).join("") || `<p class="muted">No round history available.</p>`}
-      <button class="primary" onclick="leaveRoom()">BACK TO HOME</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px">
+        <button class="primary" onclick="shareMatchToInstagram()">📤 SHARE RESULT</button>
+        <button class="secondary" onclick="downloadMatchResult()">⬇ DOWNLOAD</button>
+      </div>
+      <button class="primary" style="margin-top:10px" onclick="leaveRoom()">BACK TO HOME</button>
       <button class="secondary" style="width:100%;margin-top:10px" onclick="matchHistory()">MATCH HISTORY</button>
     </div>`);
 }
@@ -820,7 +911,8 @@ Object.assign(window, {
   homeScreen, editName, createRoom, showRoundPicker, selectRounds, joinRoom,
   toggleSound, startMatch, lockNumber, makeGuess,
   sendChat, matchHistory, action, leaveRoom,
-  copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom
+  copyRoomCode, toggleProfile, copyPlayerId, uploadProfilePhoto, backToHome, resumeRoom,
+  shareMatchToInstagram, downloadMatchResult
 });
 
 onAuthStateChanged(auth, async user => {
